@@ -1,6 +1,7 @@
-import { getBundleGasLimit } from "@alto/executor"
+import { getBundleGasLimit, getEthCallSender } from "@alto/executor"
 import type { Address, UserOperation } from "@alto/types"
 import {
+    getViemEntryPointVersion,
     isVersion06,
     isVersion07,
     scaleBigIntByPercent,
@@ -23,7 +24,7 @@ export async function getFullGasLimitPvg({
     validate: boolean
 }) {
     const {
-        utilityWalletAddress: beneficiary,
+        utilityWalletAddress,
         v6CallGasLimitMultiplier,
         v6VerificationGasLimitMultiplier,
         v7VerificationGasLimitMultiplier,
@@ -32,11 +33,17 @@ export async function getFullGasLimitPvg({
         v7PaymasterPostOpGasLimitMultiplier
     } = config
 
+    // Estimated as an executor of this EntryPoint version would send it:
+    // paymasters allowlist the executors that bundle, not the utility wallet.
     const bundlerGasLimit = await getBundleGasLimit({
         config,
         userOps: [userOp],
         entryPoint,
-        executorAddress: beneficiary
+        executorAddress:
+            getEthCallSender({
+                config,
+                version: getViemEntryPointVersion(userOp, entryPoint)
+            }) ?? utilityWalletAddress
     })
 
     // Calculate actual gas used by removing multipliers based on version
