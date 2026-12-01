@@ -28,6 +28,10 @@ end
 return addedWallets
 `
 
+// A pool keeps every address ever registered, so bump this when the executor
+// keys are replaced, otherwise instances keep popping the old addresses
+const WALLET_POOL_KEY_VERSION = "v2"
+
 // Uses two Redis Sets:
 // - "available" set: wallets currently available for use (SPOP to acquire, SADD to release)
 // - "registered" set: all wallets ever registered (prevents re-adding in-use wallets)
@@ -44,7 +48,7 @@ async function createRedisWalletPool({
     entries: string[]
     version: EntryPointVersion
 }) {
-    const keyPrefix = `${config.redisKeyPrefix}:${config.chainId}:wallet-pool:${version}`
+    const keyPrefix = `${config.redisKeyPrefix}:${config.chainId}:wallet-pool:${WALLET_POOL_KEY_VERSION}:${version}`
     const availableKey = `${keyPrefix}:available`
     const registeredKey = `${keyPrefix}:registered`
 
