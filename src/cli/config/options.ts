@@ -555,7 +555,7 @@ export const executorOptions: CliCommandOptions<IExecutorArgsInput> = {
     },
     "age-executor-keys-path": {
         description:
-            "Path to an ASCII-armored age file of the executor private keys ({ version?, v6?, v7?, v8?, v9? }). Takes priority over the v6-v9 executor-private-keys",
+            "Path to an ASCII-armored age file of the executor private keys ({ v6?, v7?, v8?, v9? }). Takes priority over the v6-v9 executor-private-keys",
         type: "string",
         require: false
     },

@@ -80,10 +80,7 @@ describe("Encrypted key files", () => {
                 executorKeysPath,
                 await encrypt({
                     recipient,
-                    plaintext: JSON.stringify({
-                        version: 1,
-                        ...EXECUTOR_KEYS
-                    })
+                    plaintext: JSON.stringify(EXECUTOR_KEYS)
                 })
             ),
             writeFile(
