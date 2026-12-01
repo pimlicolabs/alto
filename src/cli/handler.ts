@@ -20,6 +20,7 @@ import { getSenderManager } from "../executor/senderManager/index"
 import type { IOptionsInput } from "./config"
 import { customTransport } from "./customTransport"
 import { deploySimulationsContract } from "./deploySimulationsContract"
+import { applyEncryptedKeys } from "./encryptedKeys"
 import {
     isUnsupportedMethodError,
     multiRpcTransport
@@ -120,11 +121,19 @@ const getViemChain = ({
 }
 
 export async function bundlerHandler(args_: IOptionsInput): Promise<void> {
-    const args = parseArgs(args_)
+    const { args: keyArgs, overriddenArgs } = await applyEncryptedKeys(args_)
+    const args = parseArgs(keyArgs)
     const enableCors = args.enableCors
     const logger = args.json
         ? initProductionLogger(args.logLevel)
         : initDebugLogger(args.logLevel)
+
+    if (overriddenArgs.length > 0) {
+        logger.warn(
+            { overriddenArgs },
+            "Encrypted key files are set, ignoring private key args"
+        )
+    }
 
     const getChainId = async () => {
         const client = createPublicClient({
