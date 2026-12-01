@@ -10,6 +10,8 @@ const privateKeySchema = z.string().regex(hexData32Pattern)
 
 const executorKeysSchema = z
     .object({
+        // Format version of the file, a missing version means 1
+        version: z.literal(1).optional(),
         v6: z.array(privateKeySchema).optional(),
         v7: z.array(privateKeySchema).optional(),
         v8: z.array(privateKeySchema).optional(),
