@@ -1,7 +1,6 @@
 import { readFile } from "node:fs/promises"
-import { addressSchema, hexData32Pattern } from "@alto/types"
+import { hexData32Pattern } from "@alto/types"
 import { Decrypter, armor } from "age-encryption"
-import { privateKeyToAccount } from "viem/accounts"
 import { z } from "zod"
 import type { IOptionsInput } from "./config"
 
@@ -9,24 +8,16 @@ const EXECUTOR_VERSIONS = ["v6", "v7", "v8", "v9"] as const
 
 const privateKeySchema = z.string().regex(hexData32Pattern)
 
-// The addresses file mirrors the executor keys file with addresses in place
-// of keys
-function executorsShape<T extends z.ZodTypeAny>(entry: T) {
-    return z
-        .object({
-            v6: z.array(entry).optional(),
-            v7: z.array(entry).optional(),
-            v8: z.array(entry).optional(),
-            v9: z.array(entry).optional()
-        })
-        .strict()
-}
-
-const executorKeysSchema = executorsShape(privateKeySchema)
-const executorAddressesSchema = executorsShape(addressSchema)
+const executorKeysSchema = z
+    .object({
+        v6: z.array(privateKeySchema).optional(),
+        v7: z.array(privateKeySchema).optional(),
+        v8: z.array(privateKeySchema).optional(),
+        v9: z.array(privateKeySchema).optional()
+    })
+    .strict()
 
 type ExecutorKeys = z.infer<typeof executorKeysSchema>
-type ExecutorAddresses = z.infer<typeof executorAddressesSchema>
 
 function formatIssues(error: z.ZodError): string {
     // Paths and zod messages only, never the received values
@@ -76,18 +67,12 @@ async function decryptFile({
     return await decrypter.decrypt(bytes, "text")
 }
 
-function toAddress(key: string): string {
-    return privateKeyToAccount(key as `0x${string}`).address.toLowerCase()
-}
-
 async function loadExecutorKeys({
     decrypter,
-    file,
-    executorAddressesPath
+    file
 }: {
     decrypter: Decrypter
     file: string
-    executorAddressesPath: string
 }): Promise<ExecutorKeys> {
     const plaintext = await decryptFile({
         decrypter,
@@ -117,54 +102,7 @@ async function loadExecutorKeys({
         throw new Error("age-executor-keys-path contains the same key twice")
     }
 
-    verifyExecutorAddresses({
-        keys: parsed.data,
-        addresses: await readExecutorAddresses(executorAddressesPath)
-    })
-
     return parsed.data
-}
-
-async function readExecutorAddresses(
-    executorAddressesPath: string
-): Promise<ExecutorAddresses> {
-    const json: unknown = JSON.parse(
-        await readFile(executorAddressesPath, "utf8")
-    )
-    const parsed = executorAddressesSchema.safeParse(json)
-    if (!parsed.success) {
-        throw new Error(
-            `Invalid age-executor-addresses-path at: ${formatIssues(parsed.error)}`
-        )
-    }
-    return parsed.data
-}
-
-// Same addresses in the same order per version, so swapping the ciphertext
-// fails unless the reviewable addresses file changes too
-function verifyExecutorAddresses({
-    keys,
-    addresses
-}: {
-    keys: ExecutorKeys
-    addresses: ExecutorAddresses
-}): void {
-    const mismatched = EXECUTOR_VERSIONS.filter((version) => {
-        const derived = (keys[version] ?? []).map(toAddress)
-        const expected = (addresses[version] ?? []).map((address) =>
-            address.toLowerCase()
-        )
-        return (
-            derived.length !== expected.length ||
-            derived.some((address, i) => address !== expected[i])
-        )
-    })
-
-    if (mismatched.length > 0) {
-        throw new Error(
-            `age-executor-keys-path does not match age-executor-addresses-path at: ${mismatched.join(", ")}`
-        )
-    }
 }
 
 async function loadUtilityKey({
@@ -208,21 +146,11 @@ export async function applyEncryptedKeys(args: IOptionsInput): Promise<{
             "age-executor-keys-path and age-utility-key-path require age-identity"
         )
     }
-    const executorAddressesPath = args["age-executor-addresses-path"]
-    if (executorKeysPath && !executorAddressesPath) {
-        throw new Error(
-            "age-executor-keys-path requires age-executor-addresses-path"
-        )
-    }
     const decrypter = createDecrypter(identity)
 
     const [executorKeys, utilityKey] = await Promise.all([
-        executorKeysPath && executorAddressesPath
-            ? loadExecutorKeys({
-                  decrypter,
-                  file: executorKeysPath,
-                  executorAddressesPath
-              })
+        executorKeysPath
+            ? loadExecutorKeys({ decrypter, file: executorKeysPath })
             : undefined,
         utilityKeyPath
             ? loadUtilityKey({ decrypter, file: utilityKeyPath })

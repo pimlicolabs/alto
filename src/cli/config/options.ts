@@ -559,12 +559,6 @@ export const executorOptions: CliCommandOptions<IExecutorArgsInput> = {
         type: "string",
         require: false
     },
-    "age-executor-addresses-path": {
-        description:
-            "Path to a plaintext JSON file of the addresses expected from age-executor-keys-path (same shape). Required with age-executor-keys-path, startup fails if they differ",
-        type: "string",
-        require: false
-    },
     "age-identity": {
         description:
             "age identity (AGE-SECRET-KEY-1...) used to decrypt age-executor-keys-path and age-utility-key-path",

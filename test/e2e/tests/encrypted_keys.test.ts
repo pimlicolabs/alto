@@ -73,7 +73,6 @@ describe("Encrypted key files", () => {
 
         keysDir = await mkdtemp(join(tmpdir(), "alto-encrypted-keys-"))
         const executorKeysPath = join(keysDir, "executors.age")
-        const executorAddressesPath = join(keysDir, "executors.json")
         const utilityKeyPath = join(keysDir, "utility.age")
 
         await Promise.all([
@@ -83,17 +82,6 @@ describe("Encrypted key files", () => {
                     recipient,
                     plaintext: JSON.stringify(EXECUTOR_KEYS)
                 })
-            ),
-            writeFile(
-                executorAddressesPath,
-                JSON.stringify(
-                    Object.fromEntries(
-                        Object.entries(EXECUTOR_KEYS).map(([version, keys]) => [
-                            version,
-                            keys.map((key) => privateKeyToAddress(key))
-                        ])
-                    )
-                )
             ),
             writeFile(
                 utilityKeyPath,
@@ -112,7 +100,6 @@ describe("Encrypted key files", () => {
                 "v8-executor-private-keys": undefined,
                 "v9-executor-private-keys": undefined,
                 "age-executor-keys-path": executorKeysPath,
-                "age-executor-addresses-path": executorAddressesPath,
                 "age-utility-key-path": utilityKeyPath,
                 "age-identity": identity
             }
