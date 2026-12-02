@@ -297,7 +297,7 @@ export async function filterOpsAndEstimateGas({
     networkBaseFee: bigint
 }): Promise<FilterOpsResult> {
     const { utilityWalletAddress, publicClient } = config
-    const { userOps, entryPoint } = userOpBundle
+    const { userOps, entryPoint, version } = userOpBundle
 
     try {
         let rejectedByEip7702Nonce: RejectedUserOp[] = []
@@ -405,12 +405,15 @@ export async function filterOpsAndEstimateGas({
             }
         }
 
-        // Find gasLimit needed for this bundle
+        // Find gasLimit needed for this bundle. When this is estimated over RPC
+        // the call is sent from an executor of this EntryPoint version: paymasters
+        // allowlist the executors that bundle, not the utility wallet.
         const bundleGasLimit = await getBundleGasLimit({
             config,
             userOps: userOpsToBundle.map(({ userOp }) => userOp),
             entryPoint,
-            executorAddress: utilityWalletAddress
+            executorAddress:
+                getEthCallSender({ config, version }) ?? utilityWalletAddress
         })
 
         let bundleGasUsed: bigint
