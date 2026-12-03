@@ -144,40 +144,66 @@ const userOperation06Schema = z
         return val
     })
 
+// Fields shared by all v0.7+ userOperations
+const userOperation07Shape = {
+    sender: addressSchema,
+    nonce: hexNumberSchema,
+    factory: addressSchema
+        .nullable()
+        .optional()
+        .transform((val) => val ?? null),
+    factoryData: hexDataSchema
+        .nullable()
+        .optional()
+        .transform((val) => val ?? null),
+    callData: hexDataSchema,
+    callGasLimit: hexNumberUint128Schema,
+    verificationGasLimit: hexNumberUint128Schema,
+    preVerificationGas: hexNumberSchema,
+    maxFeePerGas: hexNumberUint128Schema,
+    maxPriorityFeePerGas: hexNumberUint128Schema,
+    paymaster: addressSchema
+        .nullable()
+        .optional()
+        .transform((val) => val ?? null),
+    paymasterVerificationGasLimit: hexNumberUint128Schema
+        .nullable()
+        .optional()
+        .transform((val) => val ?? null),
+    paymasterPostOpGasLimit: hexNumberUint128Schema
+        .nullable()
+        .optional()
+        .transform((val) => val ?? null),
+    paymasterData: hexDataSchema
+        .nullable()
+        .optional()
+        .transform((val) => val ?? null)
+}
+
+// Gas fields default to 1n when estimating partial v0.7+ userOperations
+const partialUserOperation07GasShape = {
+    callGasLimit: hexNumberUint128Schema.default(1n),
+    verificationGasLimit: hexNumberUint128Schema.default(1n),
+    preVerificationGas: hexNumberSchema.default(1n),
+    maxFeePerGas: hexNumberUint128Schema.default(1n),
+    maxPriorityFeePerGas: hexNumberUint128Schema.default(1n)
+}
+
+// v0.8+ factory may also be the 0x7702 marker
+const factory08Schema = z
+    .union([addressSchema, z.literal("0x7702")])
+    .nullable()
+    .optional()
+    .transform((val) => val ?? null)
+
+const paymasterSignatureSchema = hexDataSchema
+    .nullable()
+    .optional()
+    .transform((val) => val ?? null)
+
 const userOperation07Schema = z
     .object({
-        sender: addressSchema,
-        nonce: hexNumberSchema,
-        factory: addressSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        factoryData: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        callData: hexDataSchema,
-        callGasLimit: hexNumberUint128Schema,
-        verificationGasLimit: hexNumberUint128Schema,
-        preVerificationGas: hexNumberSchema,
-        maxFeePerGas: hexNumberUint128Schema,
-        maxPriorityFeePerGas: hexNumberUint128Schema,
-        paymaster: addressSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterVerificationGasLimit: hexNumberUint128Schema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterPostOpGasLimit: hexNumberUint128Schema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterData: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
+        ...userOperation07Shape,
         signature: hexDataSchema,
         eip7702Auth: signedAuthorizationSchema.optional().nullable()
     })
@@ -186,39 +212,8 @@ const userOperation07Schema = z
 
 const userOperation08Schema = z
     .object({
-        sender: addressSchema,
-        nonce: hexNumberSchema,
-        factory: z
-            .union([addressSchema, z.literal("0x7702")])
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        factoryData: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        callData: hexDataSchema,
-        callGasLimit: hexNumberUint128Schema,
-        verificationGasLimit: hexNumberUint128Schema,
-        preVerificationGas: hexNumberSchema,
-        maxFeePerGas: hexNumberUint128Schema,
-        maxPriorityFeePerGas: hexNumberUint128Schema,
-        paymaster: addressSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterVerificationGasLimit: hexNumberUint128Schema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterPostOpGasLimit: hexNumberUint128Schema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterData: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
+        ...userOperation07Shape,
+        factory: factory08Schema,
         signature: hexDataSchema,
         eip7702Auth: signedAuthorizationSchema.optional().nullable()
     })
@@ -227,43 +222,9 @@ const userOperation08Schema = z
 
 const userOperation09Schema = z
     .object({
-        sender: addressSchema,
-        nonce: hexNumberSchema,
-        factory: z
-            .union([addressSchema, z.literal("0x7702")])
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        factoryData: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        callData: hexDataSchema,
-        callGasLimit: hexNumberUint128Schema,
-        verificationGasLimit: hexNumberUint128Schema,
-        preVerificationGas: hexNumberSchema,
-        maxFeePerGas: hexNumberUint128Schema,
-        maxPriorityFeePerGas: hexNumberUint128Schema,
-        paymaster: addressSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterVerificationGasLimit: hexNumberUint128Schema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterPostOpGasLimit: hexNumberUint128Schema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterData: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterSignature: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
+        ...userOperation07Shape,
+        factory: factory08Schema,
+        paymasterSignature: paymasterSignatureSchema,
         signature: hexDataSchema,
         eip7702Auth: signedAuthorizationSchema.optional().nullable()
     })
@@ -292,38 +253,8 @@ const partialUserOperation06Schema = z
 
 const partialUserOperation07Schema = z
     .object({
-        sender: addressSchema,
-        nonce: hexNumberSchema,
-        factory: addressSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        factoryData: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        callData: hexDataSchema,
-        callGasLimit: hexNumberUint128Schema.default(1n),
-        verificationGasLimit: hexNumberUint128Schema.default(1n),
-        preVerificationGas: hexNumberSchema.default(1n),
-        maxFeePerGas: hexNumberUint128Schema.default(1n),
-        maxPriorityFeePerGas: hexNumberUint128Schema.default(1n),
-        paymaster: addressSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterVerificationGasLimit: hexNumberUint128Schema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterPostOpGasLimit: hexNumberUint128Schema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterData: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
+        ...userOperation07Shape,
+        ...partialUserOperation07GasShape,
         signature: hexDataSchema,
         eip7702Auth: partialAuthorizationSchema.optional().nullable()
     })
@@ -332,39 +263,9 @@ const partialUserOperation07Schema = z
 
 const partialUserOperation08Schema = z
     .object({
-        sender: addressSchema,
-        nonce: hexNumberSchema,
-        factory: z
-            .union([addressSchema, z.literal("0x7702")])
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        factoryData: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        callData: hexDataSchema,
-        callGasLimit: hexNumberUint128Schema.default(1n),
-        verificationGasLimit: hexNumberUint128Schema.default(1n),
-        preVerificationGas: hexNumberSchema.default(1n),
-        maxFeePerGas: hexNumberUint128Schema.default(1n),
-        maxPriorityFeePerGas: hexNumberUint128Schema.default(1n),
-        paymaster: addressSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterVerificationGasLimit: hexNumberUint128Schema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterPostOpGasLimit: hexNumberUint128Schema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterData: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
+        ...userOperation07Shape,
+        ...partialUserOperation07GasShape,
+        factory: factory08Schema,
         signature: hexDataSchema,
         eip7702Auth: partialAuthorizationSchema.optional().nullable()
     })
@@ -373,43 +274,10 @@ const partialUserOperation08Schema = z
 
 const partialUserOperation09Schema = z
     .object({
-        sender: addressSchema,
-        nonce: hexNumberSchema,
-        factory: z
-            .union([addressSchema, z.literal("0x7702")])
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        factoryData: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        callData: hexDataSchema,
-        callGasLimit: hexNumberUint128Schema.default(1n),
-        verificationGasLimit: hexNumberUint128Schema.default(1n),
-        preVerificationGas: hexNumberSchema.default(1n),
-        maxFeePerGas: hexNumberUint128Schema.default(1n),
-        maxPriorityFeePerGas: hexNumberUint128Schema.default(1n),
-        paymaster: addressSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterVerificationGasLimit: hexNumberUint128Schema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterPostOpGasLimit: hexNumberUint128Schema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterData: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
-        paymasterSignature: hexDataSchema
-            .nullable()
-            .optional()
-            .transform((val) => val ?? null),
+        ...userOperation07Shape,
+        ...partialUserOperation07GasShape,
+        factory: factory08Schema,
+        paymasterSignature: paymasterSignatureSchema,
         signature: hexDataSchema,
         eip7702Auth: partialAuthorizationSchema.optional().nullable()
     })
