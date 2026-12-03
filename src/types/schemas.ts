@@ -1,4 +1,11 @@
-import { type Hash, type Hex, getAddress, maxUint256, pad } from "viem"
+import {
+    type Hash,
+    type Hex,
+    getAddress,
+    maxUint128,
+    maxUint256,
+    pad
+} from "viem"
 import { z } from "zod"
 
 const hexDataPattern = /^0x[0-9A-Fa-f]*$/
@@ -21,6 +28,12 @@ export const hexNumberSchema = z
     .refine((val) => val <= maxUint256, {
         message: "not a valid uint256"
     })
+
+// Gas and fee fields that are packed into 16 bytes in v0.7+ userOperations
+const hexNumberUint128Schema = hexNumberSchema.refine(
+    (val) => val <= maxUint128,
+    { message: "not a valid uint128" }
+)
 
 export const hexDataSchema = z
     .string()
@@ -144,20 +157,20 @@ const userOperation07Schema = z
             .optional()
             .transform((val) => val ?? null),
         callData: hexDataSchema,
-        callGasLimit: hexNumberSchema,
-        verificationGasLimit: hexNumberSchema,
+        callGasLimit: hexNumberUint128Schema,
+        verificationGasLimit: hexNumberUint128Schema,
         preVerificationGas: hexNumberSchema,
-        maxFeePerGas: hexNumberSchema,
-        maxPriorityFeePerGas: hexNumberSchema,
+        maxFeePerGas: hexNumberUint128Schema,
+        maxPriorityFeePerGas: hexNumberUint128Schema,
         paymaster: addressSchema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
-        paymasterVerificationGasLimit: hexNumberSchema
+        paymasterVerificationGasLimit: hexNumberUint128Schema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
-        paymasterPostOpGasLimit: hexNumberSchema
+        paymasterPostOpGasLimit: hexNumberUint128Schema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
@@ -185,20 +198,20 @@ const userOperation08Schema = z
             .optional()
             .transform((val) => val ?? null),
         callData: hexDataSchema,
-        callGasLimit: hexNumberSchema,
-        verificationGasLimit: hexNumberSchema,
+        callGasLimit: hexNumberUint128Schema,
+        verificationGasLimit: hexNumberUint128Schema,
         preVerificationGas: hexNumberSchema,
-        maxFeePerGas: hexNumberSchema,
-        maxPriorityFeePerGas: hexNumberSchema,
+        maxFeePerGas: hexNumberUint128Schema,
+        maxPriorityFeePerGas: hexNumberUint128Schema,
         paymaster: addressSchema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
-        paymasterVerificationGasLimit: hexNumberSchema
+        paymasterVerificationGasLimit: hexNumberUint128Schema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
-        paymasterPostOpGasLimit: hexNumberSchema
+        paymasterPostOpGasLimit: hexNumberUint128Schema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
@@ -226,20 +239,20 @@ const userOperation09Schema = z
             .optional()
             .transform((val) => val ?? null),
         callData: hexDataSchema,
-        callGasLimit: hexNumberSchema,
-        verificationGasLimit: hexNumberSchema,
+        callGasLimit: hexNumberUint128Schema,
+        verificationGasLimit: hexNumberUint128Schema,
         preVerificationGas: hexNumberSchema,
-        maxFeePerGas: hexNumberSchema,
-        maxPriorityFeePerGas: hexNumberSchema,
+        maxFeePerGas: hexNumberUint128Schema,
+        maxPriorityFeePerGas: hexNumberUint128Schema,
         paymaster: addressSchema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
-        paymasterVerificationGasLimit: hexNumberSchema
+        paymasterVerificationGasLimit: hexNumberUint128Schema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
-        paymasterPostOpGasLimit: hexNumberSchema
+        paymasterPostOpGasLimit: hexNumberUint128Schema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
@@ -290,20 +303,20 @@ const partialUserOperation07Schema = z
             .optional()
             .transform((val) => val ?? null),
         callData: hexDataSchema,
-        callGasLimit: hexNumberSchema.default(1n),
-        verificationGasLimit: hexNumberSchema.default(1n),
+        callGasLimit: hexNumberUint128Schema.default(1n),
+        verificationGasLimit: hexNumberUint128Schema.default(1n),
         preVerificationGas: hexNumberSchema.default(1n),
-        maxFeePerGas: hexNumberSchema.default(1n),
-        maxPriorityFeePerGas: hexNumberSchema.default(1n),
+        maxFeePerGas: hexNumberUint128Schema.default(1n),
+        maxPriorityFeePerGas: hexNumberUint128Schema.default(1n),
         paymaster: addressSchema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
-        paymasterVerificationGasLimit: hexNumberSchema
+        paymasterVerificationGasLimit: hexNumberUint128Schema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
-        paymasterPostOpGasLimit: hexNumberSchema
+        paymasterPostOpGasLimit: hexNumberUint128Schema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
@@ -331,20 +344,20 @@ const partialUserOperation08Schema = z
             .optional()
             .transform((val) => val ?? null),
         callData: hexDataSchema,
-        callGasLimit: hexNumberSchema.default(1n),
-        verificationGasLimit: hexNumberSchema.default(1n),
+        callGasLimit: hexNumberUint128Schema.default(1n),
+        verificationGasLimit: hexNumberUint128Schema.default(1n),
         preVerificationGas: hexNumberSchema.default(1n),
-        maxFeePerGas: hexNumberSchema.default(1n),
-        maxPriorityFeePerGas: hexNumberSchema.default(1n),
+        maxFeePerGas: hexNumberUint128Schema.default(1n),
+        maxPriorityFeePerGas: hexNumberUint128Schema.default(1n),
         paymaster: addressSchema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
-        paymasterVerificationGasLimit: hexNumberSchema
+        paymasterVerificationGasLimit: hexNumberUint128Schema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
-        paymasterPostOpGasLimit: hexNumberSchema
+        paymasterPostOpGasLimit: hexNumberUint128Schema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
@@ -372,20 +385,20 @@ const partialUserOperation09Schema = z
             .optional()
             .transform((val) => val ?? null),
         callData: hexDataSchema,
-        callGasLimit: hexNumberSchema.default(1n),
-        verificationGasLimit: hexNumberSchema.default(1n),
+        callGasLimit: hexNumberUint128Schema.default(1n),
+        verificationGasLimit: hexNumberUint128Schema.default(1n),
         preVerificationGas: hexNumberSchema.default(1n),
-        maxFeePerGas: hexNumberSchema.default(1n),
-        maxPriorityFeePerGas: hexNumberSchema.default(1n),
+        maxFeePerGas: hexNumberUint128Schema.default(1n),
+        maxPriorityFeePerGas: hexNumberUint128Schema.default(1n),
         paymaster: addressSchema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
-        paymasterVerificationGasLimit: hexNumberSchema
+        paymasterVerificationGasLimit: hexNumberUint128Schema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
-        paymasterPostOpGasLimit: hexNumberSchema
+        paymasterPostOpGasLimit: hexNumberUint128Schema
             .nullable()
             .optional()
             .transform((val) => val ?? null),
