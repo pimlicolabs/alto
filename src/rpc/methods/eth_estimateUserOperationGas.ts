@@ -131,13 +131,18 @@ const getGasEstimates = async ({
         rpcHandler.logger.info({ queuedHashes }, "Found queuedUserOps")
     }
 
+    // EntryPoint skips the execution phase when callData is empty, so the
+    // callGasLimit must stay zero during simulation. Accounts and paymasters
+    // can require a zero callGasLimit for userOperations without execution.
+    const hasEmptyCallData = userOp.callData === "0x"
+
     const simulationUserOp = {
         ...userOp,
         maxFeePerGas: 1n,
         maxPriorityFeePerGas: 1n,
         preVerificationGas: 0n,
         verificationGasLimit: simulationVerificationGasLimit,
-        callGasLimit: simulationCallGasLimit
+        callGasLimit: hasEmptyCallData ? 0n : simulationCallGasLimit
     }
 
     // Boosted userOperation must be simulated with maxFeePerGas/maxPriorityFeePerGas = 0.
@@ -212,7 +217,7 @@ const getGasEstimates = async ({
         }
     }
 
-    if (simulationUserOp.callData === "0x") {
+    if (hasEmptyCallData) {
         callGasLimit = 0n
     }
 
@@ -247,8 +252,9 @@ const getGasEstimates = async ({
     }
 
     // If there are queued userOps, we need to add some buffer and floor as queued userOps
-    // could have warmed up state.
-    if (queuedUserOps.length > 0) {
+    // could have warmed up state. Nothing is executed when callData is empty,
+    // so the callGasLimit must not be raised from zero.
+    if (queuedUserOps.length > 0 && !hasEmptyCallData) {
         for (let i = 0; i < queuedUserOps.length; i++) {
             callGasLimit = scaleBigIntByPercent(
                 callGasLimit,

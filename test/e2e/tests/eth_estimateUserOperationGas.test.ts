@@ -37,6 +37,7 @@ import {
     getSmartAccountClient,
     setBundlingMode
 } from "../src/utils/index.js"
+import { deployZeroCallGasLimitPaymaster } from "../src/zeroCallGasLimitPaymaster.js"
 
 describe.each([
     {
@@ -262,6 +263,153 @@ describe.each([
 
             const userOp = (await smartAccountClient.prepareUserOperation({
                 callData: "0x"
+            })) as UserOperation<"0.7">
+
+            const estimation = await bundlerClient.estimateUserOperationGas({
+                ...userOp,
+                callData: "0x",
+                entryPointAddress: entryPoint
+            })
+
+            expect(estimation.callGasLimit).toBe(0n)
+        })
+
+        test("Empty calldata should be simulated with zero callGasLimit", async () => {
+            const bundlerClient = createBundlerClient({
+                chain: foundry,
+                transport: http(altoRpc)
+            })
+
+            const client = await getSmartAccountClient({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            })
+
+            // This paymaster reverts if callGasLimit is not zero
+            const strictPaymaster = await deployZeroCallGasLimitPaymaster({
+                entryPoint,
+                anvilRpc
+            })
+
+            const setPaymaster = (op: UserOperation) => {
+                if (entryPointVersion === "0.6") {
+                    op.paymasterAndData = strictPaymaster
+                } else {
+                    op.paymaster = strictPaymaster
+                    op.paymasterVerificationGasLimit = 100_000n
+                    op.paymasterPostOpGasLimit = 50_000n
+                    op.paymasterData = "0x"
+                }
+            }
+
+            // UserOperations with calldata are simulated with a non-zero
+            // callGasLimit, which the paymaster rejects
+            const callOp = (await client.prepareUserOperation({
+                calls: [
+                    {
+                        to: TO_ADDRESS,
+                        value: 0n,
+                        data: "0x"
+                    }
+                ]
+            })) as UserOperation
+            setPaymaster(callOp)
+
+            try {
+                await bundlerClient.estimateUserOperationGas({
+                    ...callOp,
+                    entryPointAddress: entryPoint
+                })
+                expect.fail("Must throw")
+            } catch (err) {
+                expect(err).toBeInstanceOf(BaseError)
+                const error = err as BaseError
+
+                expect(error.details).toMatch(/AA33/)
+            }
+
+            // UserOperations without calldata must be simulated with a zero
+            // callGasLimit, which the paymaster accepts
+            const op = (await client.prepareUserOperation({
+                callData: "0x"
+            })) as UserOperation
+            setPaymaster(op)
+
+            const estimation = await bundlerClient.estimateUserOperationGas({
+                ...op,
+                callData: "0x",
+                entryPointAddress: entryPoint
+            })
+
+            expect(estimation.callGasLimit).toBe(0n)
+        })
+
+        test("Empty calldata should result in zero callGasLimit when userOps are queued", async () => {
+            // Skip for v0.6 - doesn't support queued userOps
+            if (entryPointVersion === "0.6") {
+                return
+            }
+
+            const bundlerClient = createBundlerClient({
+                chain: foundry,
+                transport: http(altoRpc)
+            })
+
+            const smartAccountClient = await getSmartAccountClient({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            })
+
+            // Deploy the account first
+            const deployHash = await smartAccountClient.sendUserOperation({
+                calls: [
+                    {
+                        to: smartAccountClient.account.address,
+                        value: 0n,
+                        data: "0x"
+                    }
+                ]
+            })
+            await smartAccountClient.waitForUserOperationReceipt({
+                hash: deployHash
+            })
+
+            // Set bundling mode to manual so ops stay in mempool
+            await setBundlingMode({
+                mode: "manual",
+                altoRpc
+            })
+
+            const queuedOp = await smartAccountClient.prepareUserOperation({
+                calls: [
+                    {
+                        to: "0x23B608675a2B2fB1890d3ABBd85c5775c51691d5",
+                        data: "0x",
+                        value: 0n
+                    }
+                ]
+            })
+
+            const currentNonce = queuedOp.nonce
+
+            // Send a userOp to the mempool to populate the queue (N)
+            await smartAccountClient.sendUserOperation({
+                calls: [
+                    {
+                        to: "0x23B608675a2B2fB1890d3ABBd85c5775c51691d5",
+                        data: "0x",
+                        value: 0n
+                    }
+                ],
+                nonce: currentNonce
+            })
+
+            // Now estimate a userOp with empty calldata (N+1)
+            const userOp = (await smartAccountClient.prepareUserOperation({
+                callData: "0x",
+                nonce: currentNonce + 1n
             })) as UserOperation<"0.7">
 
             const estimation = await bundlerClient.estimateUserOperationGas({
