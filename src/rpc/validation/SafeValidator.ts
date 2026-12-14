@@ -163,7 +163,8 @@ export class SafeValidator
             userOp,
             tracerResult,
             res,
-            entryPoint.toLowerCase() as Address
+            entryPoint.toLowerCase() as Address,
+            this.config.entrypointVersions
         )
 
         const referencedContracts: ReferencedCodeHashes =
@@ -432,7 +433,11 @@ export class SafeValidator
         )
 
         const entryPointSimulationsAddress = getEntryPointSimulationsAddress({
-            version: getViemEntryPointVersion(userOp, entryPoint),
+            version: getViemEntryPointVersion(
+                userOp,
+                entryPoint,
+                this.config.entrypointVersions
+            ),
             config: this.config
         })
         const pimlicoSimulationsAddress = this.config.pimlicoSimulationContract

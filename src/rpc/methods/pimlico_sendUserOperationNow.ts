@@ -251,7 +251,8 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
         const userOpHash = getUserOpHash({
             userOp,
             entryPointAddress: entryPoint,
-            chainId: rpcHandler.config.chainId
+            chainId: rpcHandler.config.chainId,
+            entrypointVersions: rpcHandler.config.entrypointVersions
         })
 
         // Validate gas price and preVerificationGas (async)
@@ -282,7 +283,11 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
         }
 
         // Derive version.
-        const version = getViemEntryPointVersion(userOp, entryPoint)
+        const version = getViemEntryPointVersion(
+            userOp,
+            entryPoint,
+            rpcHandler.config.entrypointVersions
+        )
 
         const bundle: UserOperationBundle = {
             entryPoint,

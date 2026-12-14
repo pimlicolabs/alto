@@ -30,6 +30,7 @@ import {
 import { z } from "zod"
 import type { AltoConfig } from "../createConfig"
 import { getEip7702AuthAddress } from "./eip7702"
+import type { EntryPointVersionMap } from "./entryPointVersion"
 
 // Type predicate check if the UserOperation is v0.6
 export function isVersion06(
@@ -48,28 +49,48 @@ export function isVersion07(
 // Type predicate to check if the UserOperation is v0.8
 export function isVersion08(
     operation: UserOperation,
-    entryPointAddress: Address
+    entryPointAddress: Address,
+    entrypointVersions?: EntryPointVersionMap
 ): operation is UserOperation07 {
-    return entryPointAddress.startsWith("0x433708")
+    if (!isVersion07(operation)) {
+        return false
+    }
+    const normalized = entryPointAddress.toLowerCase()
+    const detected = entrypointVersions?.get(normalized)
+    if (detected !== undefined) {
+        return detected === "0.8"
+    }
+    return normalized.startsWith("0x433708")
 }
 
 // Type predicate to check if the UserOperation is v0.9
 export function isVersion09(
     operation: UserOperation,
-    entryPointAddress: Address
+    entryPointAddress: Address,
+    entrypointVersions?: EntryPointVersionMap
 ): operation is UserOperation07 {
-    return entryPointAddress.startsWith("0x433709")
+    if (!isVersion07(operation)) {
+        return false
+    }
+    const normalized = entryPointAddress.toLowerCase()
+    const detected = entrypointVersions?.get(normalized)
+    if (detected !== undefined) {
+        return detected === "0.9"
+    }
+    return normalized.startsWith("0x433709")
 }
 
 // Validates that EntryPoint 0.9 userOps don't include PAYMASTER_SIG_MAGIC (should be included in userOp.paymasterSignature rather than userOp.paymasterData)
 export function validatePaymasterSignature({
     userOp,
-    entryPoint
+    entryPoint,
+    entrypointVersions
 }: {
     userOp: UserOperation
     entryPoint: Address
+    entrypointVersions?: EntryPointVersionMap
 }): string | null {
-    if (!isVersion09(userOp, entryPoint)) {
+    if (!isVersion09(userOp, entryPoint, entrypointVersions)) {
         return null
     }
 
@@ -260,13 +281,15 @@ export function getAddressFromInitCodeOrPaymasterAndData(
 export function getUserOpHash({
     userOp,
     entryPointAddress,
-    chainId
+    chainId,
+    entrypointVersions
 }: {
     userOp: UserOperation
     entryPointAddress: Address
     chainId: number
+    entrypointVersions?: EntryPointVersionMap
 }): Hex {
-    if (isVersion09(userOp, entryPointAddress)) {
+    if (isVersion09(userOp, entryPointAddress, entrypointVersions)) {
         return getUserOperationHash({
             chainId,
             entryPointAddress,
@@ -275,7 +298,7 @@ export function getUserOpHash({
         })
     }
 
-    if (isVersion08(userOp, entryPointAddress)) {
+    if (isVersion08(userOp, entryPointAddress, entrypointVersions)) {
         return getUserOperationHash({
             chainId,
             entryPointAddress,
@@ -486,13 +509,14 @@ export function parseUserOpReceipt(
 
 export const getViemEntryPointVersion = (
     userOp: UserOperation,
-    entryPoint: Address
+    entryPoint: Address,
+    entrypointVersions?: EntryPointVersionMap
 ): EntryPointVersion => {
-    if (isVersion09(userOp, entryPoint)) {
+    if (isVersion09(userOp, entryPoint, entrypointVersions)) {
         return "0.9"
     }
 
-    if (isVersion08(userOp, entryPoint)) {
+    if (isVersion08(userOp, entryPoint, entrypointVersions)) {
         return "0.8"
     }
 

@@ -175,7 +175,11 @@ export class RpcHandler {
             return [true, ""]
         }
 
-        const version = getViemEntryPointVersion(userOp, entryPoint)
+        const version = getViemEntryPointVersion(
+            userOp,
+            entryPoint,
+            this.config.entrypointVersions
+        )
         if (!getExecutorPrivateKeys({ config: this.config, version })?.length) {
             return [
                 false,
@@ -186,7 +190,8 @@ export class RpcHandler {
         // Validate paymaster signature for EntryPoint 0.9
         const paymasterSignatureError = validatePaymasterSignature({
             userOp,
-            entryPoint
+            entryPoint,
+            entrypointVersions: this.config.entrypointVersions
         })
         if (paymasterSignatureError) {
             return [false, paymasterSignatureError]
