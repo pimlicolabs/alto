@@ -12,6 +12,7 @@ import {
     isVersion06,
     isVersion07,
     isVersion08,
+    isVersion09,
     toPackedUserOp
 } from "@alto/utils"
 import { type Address, type StateOverride, getContract } from "viem"
@@ -47,10 +48,23 @@ export const pimlicoSimulateAssetChangeHandler = createMethodHandler({
         }
 
         const is07 = isVersion07(userOp as UserOperation)
-        const is08 = isVersion08(userOp as UserOperation, entryPoint)
+        const is08 = isVersion08(
+            userOp as UserOperation,
+            entryPoint,
+            rpcHandler.config.entrypointVersions
+        )
+        const is09 = isVersion09(
+            userOp as UserOperation,
+            entryPoint,
+            rpcHandler.config.entrypointVersions
+        )
         const ethCallSender = getEthCallSender({
             config: rpcHandler.config,
-            version: getViemEntryPointVersion(userOp, entryPoint)
+            version: getViemEntryPointVersion(
+                userOp,
+                entryPoint,
+                rpcHandler.config.entrypointVersions
+            )
         })
 
         const pimlicoSimulation = getContract({
@@ -67,7 +81,7 @@ export const pimlicoSimulateAssetChangeHandler = createMethodHandler({
                 entryPoint,
                 baseFeePerGas: await rpcHandler.gasPriceManager.getBaseFee()
             })
-        } else if (is07 || is08) {
+        } else if (is07 || is08 || is09) {
             stateOverride = await prepareSimulationOverrides07({
                 userOp: userOp as UserOperation07,
                 queuedUserOps: [],

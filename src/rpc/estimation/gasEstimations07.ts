@@ -113,7 +113,11 @@ export class GasEstimator07 {
         queuedUserOps: UserOperation07[]
         stateOverride?: StateOverride
     }): SimulationParams {
-        const version = getViemEntryPointVersion(userOp, entryPoint)
+        const version = getViemEntryPointVersion(
+            userOp,
+            entryPoint,
+            this.config.entrypointVersions
+        )
         const entryPointSimulationsAddress = getEntryPointSimulationsAddress({
             version,
             config: this.config

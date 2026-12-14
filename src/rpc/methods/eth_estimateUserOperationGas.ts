@@ -124,7 +124,8 @@ const getGasEstimates = async ({
             getUserOpHash({
                 userOp,
                 entryPointAddress: entryPoint,
-                chainId: rpcHandler.config.chainId
+                chainId: rpcHandler.config.chainId,
+                entrypointVersions: rpcHandler.config.entrypointVersions
             })
         )
 
