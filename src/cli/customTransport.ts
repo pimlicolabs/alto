@@ -14,6 +14,10 @@ import {
 import { formatAbiItem, rpc } from "viem/utils"
 import { simulationErrors } from "../rpc/estimation/utils"
 import { EntryPointV06Abi } from "../types/contracts"
+import {
+    fromReservoirSimulationResponse,
+    getReservoirSimulationParams
+} from "../utils/eip8037"
 
 export type RpcRequest = {
     jsonrpc?: "2.0"
@@ -62,14 +66,20 @@ const CALLPHASE_REVERTED_SELECTOR = toFunctionSelector(
 export function customTransport(
     /** URL of the JSON-RPC API. Defaults to the chain's public RPC URL. */
     url_: string,
-    config: HttpTransportConfig & { logger: Logger }
+    config: HttpTransportConfig & {
+        logger: Logger
+        // Whether eth_calls above TX_MAX_GAS_LIMIT get an EIP-8037 state gas
+        // reservoir
+        simulateReservoirCalls?: boolean
+    }
 ): HttpTransport {
     const {
         fetchOptions,
         key = "http",
         name = "HTTP JSON-RPC",
         retryDelay,
-        logger
+        logger,
+        simulateReservoirCalls = false
     } = config
 
     return ({ chain, retryCount: retryCount_, timeout: timeout_ }) => {
@@ -85,18 +95,27 @@ export function customTransport(
                 key,
                 name,
                 async request({ method, params }) {
-                    const body = { method, params }
-                    const fn = async (body: RpcRequest) => {
-                        return [
-                            await rpc.http(url, {
-                                body,
-                                fetchOptions,
-                                timeout
-                            })
-                        ]
-                    }
+                    const reservoirSimulationParams = simulateReservoirCalls
+                        ? getReservoirSimulationParams({ method, params })
+                        : undefined
 
-                    const [{ error, result }] = await fn(body)
+                    const body: RpcRequest = reservoirSimulationParams
+                        ? {
+                              method: "eth_simulateV1",
+                              params: reservoirSimulationParams
+                          }
+                        : { method, params }
+
+                    const response = await rpc.http(url, {
+                        body,
+                        fetchOptions,
+                        timeout
+                    })
+
+                    const { error, result } = reservoirSimulationParams
+                        ? fromReservoirSimulationResponse(response)
+                        : response
+
                     if (error) {
                         let loggerFn = logger.error.bind(logger)
 

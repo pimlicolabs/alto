@@ -49,18 +49,23 @@ const GAS_LEFT_CODE: Hex = "0x5a60005260206000f3"
 let chain: Awaited<ReturnType<typeof startAmsterdamChain>>
 let glamsterdamAlto: Awaited<ReturnType<typeof startAltoWithFlags>>
 let lowCapAlto: Awaited<ReturnType<typeof startAltoWithFlags>>
-// Whether the chain's calls get an EIP-8037 state gas reservoir: gasleft()
-// only sees gas up to TX_MAX_GAS_LIMIT
+// Whether the chain's validated eth_simulateV1 calls get an EIP-8037 state
+// gas reservoir: gasleft() only sees gas up to TX_MAX_GAS_LIMIT
 let hasReservoir: boolean
 
 beforeAll(async () => {
     chain = await startAmsterdamChain({ port: AMSTERDAM_ANVIL_PORT })
-    const { data } = await getPublicClient(chain.anvilRpc).call({
-        to: GAS_LEFT,
-        gas: 2n * TX_MAX_GAS_LIMIT,
-        stateOverride: [{ address: GAS_LEFT, code: GAS_LEFT_CODE }]
+    const [block] = await getPublicClient(chain.anvilRpc).simulateBlocks({
+        blocks: [
+            {
+                blockOverrides: { baseFeePerGas: 0n },
+                stateOverrides: [{ address: GAS_LEFT, code: GAS_LEFT_CODE }],
+                calls: [{ to: GAS_LEFT, gas: 2n * TX_MAX_GAS_LIMIT }]
+            }
+        ],
+        validation: true
     })
-    hasReservoir = BigInt(data ?? "0x0") <= TX_MAX_GAS_LIMIT
+    hasReservoir = BigInt(block.calls[0].data) <= TX_MAX_GAS_LIMIT
     glamsterdamAlto = await startAltoWithFlags({
         anvilRpc: chain.anvilRpc,
         port: GLAMSTERDAM_ALTO_PORT,
@@ -338,9 +343,9 @@ describe.each([
             ).rejects.toThrow("EIP-8037 state gas reservoir")
         })
 
-        // Without a reservoir in eth_call, state gas can't be estimated
+        // Without a reservoir in eth_simulateV1, state gas can't be estimated
         // above TX_MAX_GAS_LIMIT
-        test("Estimation falls back to metered without a reservoir in eth_call", async ({
+        test("Estimation falls back to metered without a reservoir in eth_simulateV1", async ({
             skip
         }) => {
             if (hasReservoir) skip()

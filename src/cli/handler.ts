@@ -177,7 +177,8 @@ export async function bundlerHandler(args_: IOptionsInput): Promise<void> {
                 {
                     level: args.publicClientLogLevel || args.logLevel
                 }
-            )
+            ),
+            simulateReservoirCalls: args.supportsEip8037
         }),
         pollingInterval: args.blockPollingInterval ?? args.blockTime / 2,
         chain
