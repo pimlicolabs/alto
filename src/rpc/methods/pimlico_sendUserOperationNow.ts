@@ -219,7 +219,7 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
                 recordOutcome(err instanceof RpcError ? "rejected" : "failed")
                 throw err
             })
-            rpcHandler.eventManager.emitReceived(userOpHash)
+            rpcHandler.eventManager.emitReceived(userOpHash, requestStart)
             recordReceived(result)
 
             recordOutcome("queued")
@@ -347,6 +347,9 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
         }
 
         // Count directly submitted userOps as received, like mempool ones.
+        // The event carries the time the request arrived, so it sorts before
+        // the submitted event the executor has already emitted.
+        rpcHandler.eventManager.emitReceived(userOpHash, requestStart)
         recordReceived("added")
 
         const { transactionHash, send } = result
