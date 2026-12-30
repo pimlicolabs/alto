@@ -22,6 +22,7 @@
     "enforce-unique-senders-per-bundle": false,
     "code-override-support": true,
     "enable-instant-bundling-endpoint": true,
+    "instant-bundling-executor-wait": 2000,
     "reorg-confirmation-depth": 2,
     "bundling-mode": "manual"
 }
