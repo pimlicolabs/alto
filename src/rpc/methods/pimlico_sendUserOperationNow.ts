@@ -23,7 +23,12 @@ import {
 import { createMethodHandler } from "../createMethodHandler"
 import type { RpcHandler } from "../rpcHandler"
 import { getBoostedUserOpError } from "./boost_sendUserOperation"
-import { addToMempoolIfValid, validateMaxPvg } from "./eth_sendUserOperation"
+import {
+    addToMempoolIfValid,
+    validateChainRules,
+    validateMaxPvg,
+    validatePvg
+} from "./eth_sendUserOperation"
 
 type ReceiptWaitResult =
     | { status: "included"; userOpReceipt: UserOperationReceipt }
@@ -187,9 +192,12 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
                 .inc()
         }
 
-        const reject = (message: string): never => {
+        const reject = (
+            message: string,
+            code: ERC7769Errors = ERC7769Errors.InvalidFields
+        ): never => {
             recordOutcome("rejected")
-            throw new RpcError(message, ERC7769Errors.InvalidFields)
+            throw new RpcError(message, code)
         }
 
         const [userOp, entryPoint] = params
@@ -254,21 +262,52 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
             chainId: rpcHandler.config.chainId
         })
 
-        // Validate gas price and preVerificationGas (async)
-        const [[gasPriceValid, gasPriceError], [isPvgBelowMax, maxPvgError]] =
-            await Promise.all([
-                rpcHandler.validateUserOpGasPrice({
-                    userOp,
-                    apiVersion,
-                    isBoosted
-                }),
-                validateMaxPvg({ rpcHandler, userOp, entryPoint, isBoosted })
-            ])
+        const [
+            [isEip7702AuthValid, eip7702AuthError],
+            [gasPriceValid, gasPriceError],
+            [isPvgValid, pvgError],
+            [isPvgBelowMax, maxPvgError],
+            [isChainRulesValid, chainRulesError]
+        ] = await Promise.all([
+            rpcHandler.validateEip7702Auth({
+                userOp,
+                validateSignature: true
+            }),
+            rpcHandler.validateUserOpGasPrice({
+                userOp,
+                apiVersion,
+                isBoosted
+            }),
+            validatePvg({
+                apiVersion,
+                rpcHandler,
+                userOp,
+                entryPoint,
+                isBoosted,
+                config: rpcHandler.config
+            }),
+            validateMaxPvg({ rpcHandler, userOp, entryPoint, isBoosted }),
+            validateChainRules({
+                rpcHandler,
+                userOp,
+                entryPoint,
+                config: rpcHandler.config
+            })
+        ])
+        if (!isEip7702AuthValid) {
+            return reject(eip7702AuthError)
+        }
         if (!gasPriceValid) {
             return reject(gasPriceError)
         }
+        if (!isPvgValid) {
+            return reject(pvgError, ERC7769Errors.SimulateValidation)
+        }
         if (!isPvgBelowMax) {
             return reject(maxPvgError)
+        }
+        if (!isChainRulesValid) {
+            return reject(chainRulesError)
         }
 
         // Prepare bundle

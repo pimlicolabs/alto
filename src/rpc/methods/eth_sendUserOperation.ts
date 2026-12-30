@@ -29,7 +29,7 @@ import {
 } from "../estimation/preVerificationGas"
 import type { RpcHandler } from "../rpcHandler"
 
-const validateChainRules = async ({
+export const validateChainRules = async ({
     rpcHandler,
     userOp,
     entryPoint,
@@ -136,7 +136,7 @@ const getPvg = async ({
     return basePvgComponent + l2PvgComponent
 }
 
-const validatePvg = async ({
+export const validatePvg = async ({
     apiVersion,
     rpcHandler,
     userOp,

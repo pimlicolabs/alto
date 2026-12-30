@@ -11,8 +11,10 @@ import {
     parseEther,
     parseTransaction,
     recoverTransactionAddress,
-    toHex
+    toHex,
+    zeroAddress
 } from "viem"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import {
     type EntryPointVersion,
     type UserOperation,
@@ -21,6 +23,7 @@ import {
     entryPoint07Address,
     entryPoint08Address,
     entryPoint09Address,
+    formatUserOperationRequest,
     getUserOperationHash
 } from "viem/account-abstraction"
 import { foundry } from "viem/chains"
@@ -38,6 +41,7 @@ import {
     beforeEachCleanUp,
     clearBundlerState,
     getPublicClient,
+    getSimple7702AccountImplementationAddress,
     getSmartAccountClient
 } from "../src/utils/index.js"
 
@@ -463,6 +467,72 @@ describe.each([
             expect(error?.code).toEqual(-32602)
             expect(error?.message).toContain(
                 "Paymaster is not supported for boosted user operations"
+            )
+        })
+
+        test("Rejects a userOperation with a too low preVerificationGas", async () => {
+            const client = await getSmartAccountClient({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            })
+            const op = (await client.prepareUserOperation({
+                calls: [{ to: zeroAddress, value: 0n, data: "0x" }]
+            })) as UserOperation
+            op.preVerificationGas = 1n
+            op.signature = await client.account.signUserOperation(op)
+
+            // v2: v1 skips the minimum preVerificationGas check.
+            const { result, error } = await rawRpc({
+                url: `${altoRpc}/v2/rpc`,
+                method: "pimlico_sendUserOperationNow",
+                params: [deepHexlify(op), entryPoint]
+            })
+
+            expect(result).toBeUndefined()
+            expect(error?.code).toEqual(-32500)
+            expect(error?.message).toContain("preVerificationGas is not enough")
+        })
+
+        test("Rejects a userOperation with an invalid 7702 authorization nonce", async () => {
+            const privateKey = generatePrivateKey()
+            const owner = privateKeyToAccount(privateKey)
+            const client = await getSmartAccountClient({
+                entryPointVersion,
+                privateKey,
+                anvilRpc,
+                altoRpc,
+                use7702: true
+            })
+            const authorizationRequest = {
+                chainId: foundry.id,
+                contractAddress:
+                    getSimple7702AccountImplementationAddress(entryPointVersion)
+            }
+
+            const op = (await client.prepareUserOperation({
+                calls: [{ to: zeroAddress, value: 0n, data: "0x" }],
+                authorization: await owner.signAuthorization({
+                    ...authorizationRequest,
+                    nonce: 0
+                })
+            })) as UserOperation
+            op.authorization = await owner.signAuthorization({
+                ...authorizationRequest,
+                nonce: 1
+            })
+            op.signature = await client.account.signUserOperation(op)
+
+            const { result, error } = await rawRpc({
+                url: altoRpc,
+                method: "pimlico_sendUserOperationNow",
+                params: [formatUserOperationRequest(op), entryPoint]
+            })
+
+            expect(result).toBeUndefined()
+            expect(error?.code).toEqual(-32602)
+            expect(error?.message).toContain(
+                "Invalid EIP-7702 authorization: The nonce does not match"
             )
         })
     }
