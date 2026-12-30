@@ -79,7 +79,7 @@ class RedisOutstandingQueue implements OutstandingStore {
 
     async popConflicting(userOp: UserOperation) {
         const { sender, nonce } = userOp
-        const [nonceSeq] = getNonceKeyAndSequence(nonce)
+        const [, nonceSeq] = getNonceKeyAndSequence(nonce)
         const senderNonceQueue = this.getSenderNonceQueue(userOp)
         const isDeploymentOp = isDeployment(userOp)
         const hasEip7702Auth = !!userOp.eip7702Auth
