@@ -147,9 +147,17 @@ export class Server {
                             )
                     },
                     wsHandler: (socket: WebSocket.WebSocket, request) => {
-                        socket.on("message", async (msgBuffer: Buffer) =>
-                            this.rpcSocket(request, msgBuffer, socket)
-                        )
+                        socket.on("message", (msgBuffer: Buffer) => {
+                            this.rpcSocket(request, msgBuffer, socket).catch(
+                                (err: unknown) => {
+                                    sentry.captureException(err)
+                                    this.fastify.log.error(
+                                        { err },
+                                        "failed to handle websocket message"
+                                    )
+                                }
+                            )
+                        })
                     }
                 })
             })
@@ -213,28 +221,29 @@ export class Server {
     private async rpc(request: FastifyRequest, reply: RpcReply): Promise<void> {
         let requestId: number | string | null = null
 
-        const versionParsingResult = altoVersions.safeParse(
-            (request.params as any)?.version ?? this.config.defaultApiVersion
-        )
-
-        if (!versionParsingResult.success) {
-            const error = fromZodError(versionParsingResult.error)
-            throw new RpcError(
-                `invalid version ${error.message}`,
-                ERC7769Errors.InvalidFields
-            )
-        }
-
-        const apiVersion: ApiVersion = versionParsingResult.data
-
-        if (!this.config.apiVersion.includes(apiVersion)) {
-            throw new RpcError(
-                `unsupported version ${apiVersion}`,
-                ERC7769Errors.InvalidFields
-            )
-        }
-
         try {
+            const versionParsingResult = altoVersions.safeParse(
+                (request.params as any)?.version ??
+                    this.config.defaultApiVersion
+            )
+
+            if (!versionParsingResult.success) {
+                const error = fromZodError(versionParsingResult.error)
+                throw new RpcError(
+                    `invalid version ${error.message}`,
+                    ERC7769Errors.InvalidFields
+                )
+            }
+
+            const apiVersion: ApiVersion = versionParsingResult.data
+
+            if (!this.config.apiVersion.includes(apiVersion)) {
+                throw new RpcError(
+                    `unsupported version ${apiVersion}`,
+                    ERC7769Errors.InvalidFields
+                )
+            }
+
             const contentTypeHeader = request.headers["content-type"]
 
             // Common browser websocket API does not allow setting custom headers
