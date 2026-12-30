@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net"
 import { deepHexlify } from "permissionless"
 import {
     http,
+    type Address,
     type Hex,
     type TransactionSerialized,
     createClient,
@@ -534,6 +535,81 @@ describe.each([
             expect(error?.message).toContain(
                 "Invalid EIP-7702 authorization: The nonce does not match"
             )
+        })
+
+        describe("7702 authorization with a used nonce", () => {
+            // Delegates a new account with a first userOperation, then sends a
+            // second one with an authorization that has the same nonce.
+            const sendWithUsedNonce = async (secondDelegate: Address) => {
+                const privateKey = generatePrivateKey()
+                const owner = privateKeyToAccount(privateKey)
+                const client = await getSmartAccountClient({
+                    entryPointVersion,
+                    privateKey,
+                    anvilRpc,
+                    altoRpc,
+                    use7702: true
+                })
+                const calls = [
+                    { to: zeroAddress, value: 0n, data: "0x" as Hex }
+                ]
+                const signAuthorization = (contractAddress: Address) =>
+                    owner.signAuthorization({
+                        chainId: foundry.id,
+                        contractAddress,
+                        nonce: 0
+                    })
+                const send = async (op: UserOperation) => {
+                    op.signature = await client.account.signUserOperation(op)
+                    return await rawRpc({
+                        url: altoRpc,
+                        method: "pimlico_sendUserOperationNow",
+                        params: [formatUserOperationRequest(op), entryPoint]
+                    })
+                }
+
+                const first = await send(
+                    (await client.prepareUserOperation({
+                        calls,
+                        authorization: await signAuthorization(
+                            getSimple7702AccountImplementationAddress(
+                                entryPointVersion
+                            )
+                        )
+                    })) as UserOperation
+                )
+                expect(first.error).toBeUndefined()
+                expect(
+                    await getPublicClient(anvilRpc).getTransactionCount({
+                        address: owner.address
+                    })
+                ).toEqual(1)
+
+                const secondOp = (await client.prepareUserOperation({
+                    calls
+                })) as UserOperation
+                secondOp.authorization = await signAuthorization(secondDelegate)
+                return await send(secondOp)
+            }
+
+            test("Sends it if the sender is delegated to the same address", async () => {
+                const { result, error } = await sendWithUsedNonce(
+                    getSimple7702AccountImplementationAddress(entryPointVersion)
+                )
+
+                expect(error).toBeUndefined()
+                expect((result as UserOperationReceipt).success).toEqual(true)
+            })
+
+            test("Rejects it if the sender is delegated to another address", async () => {
+                const { result, error } = await sendWithUsedNonce(entryPoint)
+
+                expect(result).toBeUndefined()
+                expect(error?.code).toEqual(-32602)
+                expect(error?.message).toContain(
+                    "Invalid EIP-7702 authorization: The nonce does not match"
+                )
+            })
         })
     }
 )

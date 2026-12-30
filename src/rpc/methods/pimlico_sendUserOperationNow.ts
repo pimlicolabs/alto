@@ -271,7 +271,8 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
         ] = await Promise.all([
             rpcHandler.validateEip7702Auth({
                 userOp,
-                validateSignature: true
+                validateSignature: true,
+                allowNonceMismatchIfDelegated: true
             }),
             rpcHandler.validateUserOpGasPrice({
                 userOp,

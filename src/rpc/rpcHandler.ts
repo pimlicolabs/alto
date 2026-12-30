@@ -32,7 +32,7 @@ import {
     scaleBigIntByPercent,
     validatePaymasterSignature
 } from "@alto/utils"
-import { getContract, zeroAddress } from "viem"
+import { concat, getContract, zeroAddress } from "viem"
 import { recoverAuthorizationAddress } from "viem/utils"
 import type { AltoConfig } from "../createConfig"
 import type { BundleManager } from "../executor/bundleManager"
@@ -345,10 +345,13 @@ export class RpcHandler {
 
     async validateEip7702Auth({
         userOp,
-        validateSignature
-    }: { userOp: UserOperation; validateSignature: boolean }): Promise<
-        [boolean, string]
-    > {
+        validateSignature,
+        allowNonceMismatchIfDelegated = false
+    }: {
+        userOp: UserOperation
+        validateSignature: boolean
+        allowNonceMismatchIfDelegated?: boolean
+    }): Promise<[boolean, string]> {
         if (!userOp.eip7702Auth) {
             return [true, ""]
         }
@@ -430,7 +433,21 @@ export class RpcHandler {
             ]
         }
 
-        if (nonceOnChain !== userOp.eip7702Auth.nonce) {
+        // An authorization with the wrong nonce is skipped, it doesn't revert the
+        // transaction. If the sender is already delegated to the same address the
+        // userOperation still works, so don't reject it. This happens when a new
+        // account sends several userOperations with the same authorization.
+        // https://github.com/ethereum/EIPs/blob/bbc3f958/EIPS/eip-7702.md#L126-L127
+        if (
+            nonceOnChain !== userOp.eip7702Auth.nonce &&
+            !(
+                allowNonceMismatchIfDelegated &&
+                (await this.isDelegatedTo({
+                    account: userOp.sender,
+                    delegate: delegationDesignator
+                }))
+            )
+        ) {
             return [
                 false,
                 "Invalid EIP-7702 authorization: The nonce does not match the userOperation sender address"
@@ -486,6 +503,18 @@ export class RpcHandler {
         }
 
         return [true, ""]
+    }
+
+    private async isDelegatedTo({
+        account,
+        delegate
+    }: { account: Address; delegate: Address }): Promise<boolean> {
+        const code = await this.config.publicClient.getCode({
+            address: account
+        })
+        return (
+            code?.toLowerCase() === concat(["0xef0100", delegate]).toLowerCase()
+        )
     }
 
     async getNonceSeq({
