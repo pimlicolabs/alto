@@ -23,7 +23,11 @@ import {
 import { createMethodHandler } from "../createMethodHandler"
 import type { RpcHandler } from "../rpcHandler"
 import { getBoostedUserOpError } from "./boost_sendUserOperation"
-import { addToMempoolIfValid, validateMaxPvg } from "./eth_sendUserOperation"
+import {
+    addToMempoolIfValid,
+    validateChainRules,
+    validateSubmission
+} from "./eth_sendUserOperation"
 
 type ReceiptWaitResult =
     | { status: "included"; userOpReceipt: UserOperationReceipt }
@@ -187,9 +191,12 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
                 .inc()
         }
 
-        const reject = (message: string): never => {
+        const reject = (
+            message: string,
+            code: ERC7769Errors = ERC7769Errors.InvalidFields
+        ): never => {
             recordOutcome("rejected")
-            throw new RpcError(message, ERC7769Errors.InvalidFields)
+            throw new RpcError(message, code)
         }
 
         const [userOp, entryPoint] = params
@@ -254,21 +261,27 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
             chainId: rpcHandler.config.chainId
         })
 
-        // Validate gas price and preVerificationGas (async)
-        const [[gasPriceValid, gasPriceError], [isPvgBelowMax, maxPvgError]] =
+        const [submissionError, [isChainRulesValid, chainRulesError]] =
             await Promise.all([
-                rpcHandler.validateUserOpGasPrice({
+                validateSubmission({
+                    rpcHandler,
                     userOp,
+                    entryPoint,
                     apiVersion,
                     isBoosted
                 }),
-                validateMaxPvg({ rpcHandler, userOp, entryPoint, isBoosted })
+                validateChainRules({
+                    rpcHandler,
+                    userOp,
+                    entryPoint,
+                    config: rpcHandler.config
+                })
             ])
-        if (!gasPriceValid) {
-            return reject(gasPriceError)
+        if (submissionError) {
+            return reject(submissionError.message, submissionError.code)
         }
-        if (!isPvgBelowMax) {
-            return reject(maxPvgError)
+        if (!isChainRulesValid) {
+            return reject(chainRulesError)
         }
 
         // Prepare bundle

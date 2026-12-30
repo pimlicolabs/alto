@@ -29,7 +29,7 @@ import {
 } from "../estimation/preVerificationGas"
 import type { RpcHandler } from "../rpcHandler"
 
-const validateChainRules = async ({
+export const validateChainRules = async ({
     rpcHandler,
     userOp,
     entryPoint,
@@ -179,7 +179,7 @@ const validatePvg = async ({
 // eth_estimateUserOperationGas returns. preVerificationGas is charged in full
 // whatever the userOp uses, so an inflated value drains the paymaster
 // sponsoring it. Enforced on every apiVersion, as the sender picks it.
-export const validateMaxPvg = async ({
+const validateMaxPvg = async ({
     rpcHandler,
     userOp,
     entryPoint,
@@ -230,6 +230,51 @@ export const validateMaxPvg = async ({
     }
 
     return [true, ""]
+}
+
+// Checks shared by eth_sendUserOperation and pimlico_sendUserOperationNow.
+export const validateSubmission = async ({
+    rpcHandler,
+    userOp,
+    entryPoint,
+    apiVersion,
+    isBoosted
+}: {
+    rpcHandler: RpcHandler
+    userOp: UserOperation
+    entryPoint: Address
+    apiVersion: ApiVersion
+    isBoosted: boolean
+}): Promise<RpcError | undefined> => {
+    const [eip7702Auth, gasPrice, pvg, maxPvg] = await Promise.all([
+        rpcHandler.validateEip7702Auth({
+            userOp,
+            validateSignature: true
+        }),
+        rpcHandler.validateUserOpGasPrice({ userOp, apiVersion, isBoosted }),
+        validatePvg({
+            apiVersion,
+            rpcHandler,
+            userOp,
+            entryPoint,
+            isBoosted,
+            config: rpcHandler.config
+        }),
+        validateMaxPvg({ rpcHandler, userOp, entryPoint, isBoosted })
+    ])
+
+    const toError = (
+        [isValid, message]: [boolean, string],
+        code: ERC7769Errors
+    ): RpcError | undefined =>
+        isValid ? undefined : new RpcError(message, code)
+
+    return (
+        toError(eip7702Auth, ERC7769Errors.InvalidFields) ??
+        toError(gasPrice, ERC7769Errors.InvalidFields) ??
+        toError(pvg, ERC7769Errors.SimulateValidation) ??
+        toError(maxPvg, ERC7769Errors.InvalidFields)
+    )
 }
 
 const getUserOpValidationResult = async ({
@@ -346,27 +391,17 @@ export async function addToMempoolIfValid({
     const [
         { queuedUserOps, validationResult },
         currentNonceSeq,
-        [isPvgValid, pvgError],
-        [isPvgBelowMax, maxPvgError],
-        [isGasPriceValid, gasPriceError],
-        [isEip7702AuthValid, eip7702AuthError],
+        submissionError,
         [isChainRulesValid, chainRulesError]
     ] = await Promise.all([
         getUserOpValidationResult({ rpcHandler, userOp, entryPoint }),
         rpcHandler.getNonceSeq({ userOp, entryPoint }),
-        validatePvg({
-            apiVersion,
+        validateSubmission({
             rpcHandler,
             userOp,
             entryPoint,
-            isBoosted,
-            config: rpcHandler.config
-        }),
-        validateMaxPvg({ rpcHandler, userOp, entryPoint, isBoosted }),
-        rpcHandler.validateUserOpGasPrice({ userOp, apiVersion, isBoosted }),
-        rpcHandler.validateEip7702Auth({
-            userOp,
-            validateSignature: true
+            apiVersion,
+            isBoosted
         }),
         validateChainRules({
             rpcHandler,
@@ -376,30 +411,12 @@ export async function addToMempoolIfValid({
         })
     ])
 
-    // Validate eip7702Auth
-    if (!isEip7702AuthValid) {
+    if (submissionError) {
         rpcHandler.eventManager.emitFailedValidation(
             userOpHash,
-            eip7702AuthError
+            submissionError.message
         )
-        throw new RpcError(eip7702AuthError, ERC7769Errors.InvalidFields)
-    }
-
-    // Gas price validation
-    if (!isGasPriceValid) {
-        rpcHandler.eventManager.emitFailedValidation(userOpHash, gasPriceError)
-        throw new RpcError(gasPriceError, ERC7769Errors.InvalidFields)
-    }
-
-    // PreVerificationGas validation
-    if (!isPvgValid) {
-        rpcHandler.eventManager.emitFailedValidation(userOpHash, pvgError)
-        throw new RpcError(pvgError, ERC7769Errors.SimulateValidation)
-    }
-
-    if (!isPvgBelowMax) {
-        rpcHandler.eventManager.emitFailedValidation(userOpHash, maxPvgError)
-        throw new RpcError(maxPvgError, ERC7769Errors.InvalidFields)
+        throw submissionError
     }
 
     // Nonce validation

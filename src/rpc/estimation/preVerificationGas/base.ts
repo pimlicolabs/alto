@@ -96,7 +96,8 @@ async function getEip7702Overhead({
 
     // validateEip7702Auth checks the auth nonce against the onchain nonce, so
     // we can use it instead of an RPC call. Deploying a contract or setting a
-    // delegation bumps the nonce.
+    // delegation bumps the nonce. The exception is a used nonce of an already
+    // delegated sender, where this may overestimate.
 
     // Zero nonce: the authority has no code, so it isn't delegated and exists
     // only if it holds a balance

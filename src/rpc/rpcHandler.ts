@@ -36,7 +36,7 @@ import { getContract, zeroAddress } from "viem"
 import { recoverAuthorizationAddress } from "viem/utils"
 import type { AltoConfig } from "../createConfig"
 import type { BundleManager } from "../executor/bundleManager"
-import { getEip7702AuthAddress } from "../utils/eip7702"
+import { getEip7702AuthAddress, isDelegatedTo } from "../utils/eip7702"
 import type { MethodHandler } from "./createMethodHandler"
 import { registerHandlers } from "./methods"
 
@@ -430,7 +430,19 @@ export class RpcHandler {
             ]
         }
 
-        if (nonceOnChain !== userOp.eip7702Auth.nonce) {
+        // An authorization with the wrong nonce is skipped, it doesn't revert the
+        // transaction. If the sender is already delegated to the same address the
+        // userOperation still works, so don't reject it. This happens when a new
+        // account sends several userOperations with the same authorization.
+        // https://github.com/ethereum/EIPs/blob/bbc3f958/EIPS/eip-7702.md#L126-L127
+        if (
+            nonceOnChain !== userOp.eip7702Auth.nonce &&
+            !(await isDelegatedTo({
+                publicClient: this.config.publicClient,
+                account: userOp.sender,
+                delegate: delegationDesignator
+            }))
+        ) {
             return [
                 false,
                 "Invalid EIP-7702 authorization: The nonce does not match the userOperation sender address"
