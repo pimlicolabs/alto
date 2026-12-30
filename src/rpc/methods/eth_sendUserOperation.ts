@@ -246,8 +246,6 @@ export const validateSubmission = async ({
     apiVersion: ApiVersion
     isBoosted: boolean
 }): Promise<RpcError | undefined> => {
-    const { InvalidFields, SimulateValidation } = ERC7769Errors
-
     const [eip7702Auth, gasPrice, pvg, maxPvg] = await Promise.all([
         rpcHandler.validateEip7702Auth({
             userOp,
@@ -272,10 +270,10 @@ export const validateSubmission = async ({
         isValid ? undefined : new RpcError(message, code)
 
     return (
-        toError(eip7702Auth, InvalidFields) ??
-        toError(gasPrice, InvalidFields) ??
-        toError(pvg, SimulateValidation) ??
-        toError(maxPvg, InvalidFields)
+        toError(eip7702Auth, ERC7769Errors.InvalidFields) ??
+        toError(gasPrice, ERC7769Errors.InvalidFields) ??
+        toError(pvg, ERC7769Errors.SimulateValidation) ??
+        toError(maxPvg, ERC7769Errors.InvalidFields)
     )
 }
 
