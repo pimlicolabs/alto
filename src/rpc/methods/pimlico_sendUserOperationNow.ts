@@ -25,9 +25,7 @@ import type { RpcHandler } from "../rpcHandler"
 import { getBoostedUserOpError } from "./boost_sendUserOperation"
 import {
     addToMempoolIfValid,
-    validateChainRules,
-    validateMaxPvg,
-    validatePvg
+    validateSubmission
 } from "./eth_sendUserOperation"
 
 type ReceiptWaitResult =
@@ -262,53 +260,17 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
             chainId: rpcHandler.config.chainId
         })
 
-        const [
-            [isEip7702AuthValid, eip7702AuthError],
-            [gasPriceValid, gasPriceError],
-            [isPvgValid, pvgError],
-            [isPvgBelowMax, maxPvgError],
-            [isChainRulesValid, chainRulesError]
-        ] = await Promise.all([
-            rpcHandler.validateEip7702Auth({
-                userOp,
-                validateSignature: true,
-                allowNonceMismatchIfDelegated: true
-            }),
-            rpcHandler.validateUserOpGasPrice({
-                userOp,
-                apiVersion,
-                isBoosted
-            }),
-            validatePvg({
-                apiVersion,
-                rpcHandler,
-                userOp,
-                entryPoint,
-                isBoosted,
-                config: rpcHandler.config
-            }),
-            validateMaxPvg({ rpcHandler, userOp, entryPoint, isBoosted }),
-            validateChainRules({
-                rpcHandler,
-                userOp,
-                entryPoint,
-                config: rpcHandler.config
-            })
-        ])
-        if (!isEip7702AuthValid) {
-            return reject(eip7702AuthError)
-        }
-        if (!gasPriceValid) {
-            return reject(gasPriceError)
-        }
-        if (!isPvgValid) {
-            return reject(pvgError, ERC7769Errors.SimulateValidation)
-        }
-        if (!isPvgBelowMax) {
-            return reject(maxPvgError)
-        }
-        if (!isChainRulesValid) {
-            return reject(chainRulesError)
+        const { error, chainRulesError } = await validateSubmission({
+            rpcHandler,
+            userOp,
+            entryPoint,
+            apiVersion,
+            isBoosted,
+            allowNonceMismatchIfDelegated: true
+        })
+        const submissionError = error ?? chainRulesError
+        if (submissionError) {
+            return reject(submissionError.message, submissionError.code)
         }
 
         // Prepare bundle

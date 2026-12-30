@@ -29,7 +29,7 @@ import {
 } from "../estimation/preVerificationGas"
 import type { RpcHandler } from "../rpcHandler"
 
-export const validateChainRules = async ({
+const validateChainRules = async ({
     rpcHandler,
     userOp,
     entryPoint,
@@ -136,7 +136,7 @@ const getPvg = async ({
     return basePvgComponent + l2PvgComponent
 }
 
-export const validatePvg = async ({
+const validatePvg = async ({
     apiVersion,
     rpcHandler,
     userOp,
@@ -179,7 +179,7 @@ export const validatePvg = async ({
 // eth_estimateUserOperationGas returns. preVerificationGas is charged in full
 // whatever the userOp uses, so an inflated value drains the paymaster
 // sponsoring it. Enforced on every apiVersion, as the sender picks it.
-export const validateMaxPvg = async ({
+const validateMaxPvg = async ({
     rpcHandler,
     userOp,
     entryPoint,
@@ -230,6 +230,66 @@ export const validateMaxPvg = async ({
     }
 
     return [true, ""]
+}
+
+type SubmissionError = { message: string; code: ERC7769Errors }
+
+// Checks shared by eth_sendUserOperation and pimlico_sendUserOperationNow.
+// chainRulesError is separate as eth_sendUserOperation ignores it for queued
+// userOperations.
+export const validateSubmission = async ({
+    rpcHandler,
+    userOp,
+    entryPoint,
+    apiVersion,
+    isBoosted,
+    allowNonceMismatchIfDelegated = false
+}: {
+    rpcHandler: RpcHandler
+    userOp: UserOperation
+    entryPoint: Address
+    apiVersion: ApiVersion
+    isBoosted: boolean
+    allowNonceMismatchIfDelegated?: boolean
+}): Promise<{
+    error?: SubmissionError
+    chainRulesError?: SubmissionError
+}> => {
+    const { config } = rpcHandler
+    const { InvalidFields, SimulateValidation } = ERC7769Errors
+
+    const [eip7702Auth, gasPrice, pvg, maxPvg, chainRules] = await Promise.all([
+        rpcHandler.validateEip7702Auth({
+            userOp,
+            validateSignature: true,
+            allowNonceMismatchIfDelegated
+        }),
+        rpcHandler.validateUserOpGasPrice({ userOp, apiVersion, isBoosted }),
+        validatePvg({
+            apiVersion,
+            rpcHandler,
+            userOp,
+            entryPoint,
+            isBoosted,
+            config
+        }),
+        validateMaxPvg({ rpcHandler, userOp, entryPoint, isBoosted }),
+        validateChainRules({ rpcHandler, userOp, entryPoint, config })
+    ])
+
+    const toError = (
+        [isValid, message]: [boolean, string],
+        code: ERC7769Errors
+    ): SubmissionError | undefined => (isValid ? undefined : { message, code })
+
+    return {
+        error:
+            toError(eip7702Auth, InvalidFields) ??
+            toError(gasPrice, InvalidFields) ??
+            toError(pvg, SimulateValidation) ??
+            toError(maxPvg, InvalidFields),
+        chainRulesError: toError(chainRules, InvalidFields)
+    }
 }
 
 const getUserOpValidationResult = async ({
@@ -346,60 +406,22 @@ export async function addToMempoolIfValid({
     const [
         { queuedUserOps, validationResult },
         currentNonceSeq,
-        [isPvgValid, pvgError],
-        [isPvgBelowMax, maxPvgError],
-        [isGasPriceValid, gasPriceError],
-        [isEip7702AuthValid, eip7702AuthError],
-        [isChainRulesValid, chainRulesError]
+        { error, chainRulesError }
     ] = await Promise.all([
         getUserOpValidationResult({ rpcHandler, userOp, entryPoint }),
         rpcHandler.getNonceSeq({ userOp, entryPoint }),
-        validatePvg({
+        validateSubmission({
+            rpcHandler,
+            userOp,
+            entryPoint,
             apiVersion,
-            rpcHandler,
-            userOp,
-            entryPoint,
-            isBoosted,
-            config: rpcHandler.config
-        }),
-        validateMaxPvg({ rpcHandler, userOp, entryPoint, isBoosted }),
-        rpcHandler.validateUserOpGasPrice({ userOp, apiVersion, isBoosted }),
-        rpcHandler.validateEip7702Auth({
-            userOp,
-            validateSignature: true
-        }),
-        validateChainRules({
-            rpcHandler,
-            userOp,
-            entryPoint,
-            config: rpcHandler.config
+            isBoosted
         })
     ])
 
-    // Validate eip7702Auth
-    if (!isEip7702AuthValid) {
-        rpcHandler.eventManager.emitFailedValidation(
-            userOpHash,
-            eip7702AuthError
-        )
-        throw new RpcError(eip7702AuthError, ERC7769Errors.InvalidFields)
-    }
-
-    // Gas price validation
-    if (!isGasPriceValid) {
-        rpcHandler.eventManager.emitFailedValidation(userOpHash, gasPriceError)
-        throw new RpcError(gasPriceError, ERC7769Errors.InvalidFields)
-    }
-
-    // PreVerificationGas validation
-    if (!isPvgValid) {
-        rpcHandler.eventManager.emitFailedValidation(userOpHash, pvgError)
-        throw new RpcError(pvgError, ERC7769Errors.SimulateValidation)
-    }
-
-    if (!isPvgBelowMax) {
-        rpcHandler.eventManager.emitFailedValidation(userOpHash, maxPvgError)
-        throw new RpcError(maxPvgError, ERC7769Errors.InvalidFields)
+    if (error) {
+        rpcHandler.eventManager.emitFailedValidation(userOpHash, error.message)
+        throw new RpcError(error.message, error.code)
     }
 
     // Nonce validation
@@ -425,12 +447,12 @@ export async function addToMempoolIfValid({
     }
 
     // Chain rules validation
-    if (!isChainRulesValid) {
+    if (chainRulesError) {
         rpcHandler.eventManager.emitFailedValidation(
             userOpHash,
-            chainRulesError
+            chainRulesError.message
         )
-        throw new RpcError(chainRulesError, ERC7769Errors.InvalidFields)
+        throw new RpcError(chainRulesError.message, chainRulesError.code)
     }
 
     // userOp validation
