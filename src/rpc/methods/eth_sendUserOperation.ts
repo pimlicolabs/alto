@@ -29,7 +29,7 @@ import {
 } from "../estimation/preVerificationGas"
 import type { RpcHandler } from "../rpcHandler"
 
-const validateChainRules = async ({
+export const validateChainRules = async ({
     rpcHandler,
     userOp,
     entryPoint,
@@ -232,11 +232,7 @@ const validateMaxPvg = async ({
     return [true, ""]
 }
 
-type SubmissionError = { message: string; code: ERC7769Errors }
-
 // Checks shared by eth_sendUserOperation and pimlico_sendUserOperationNow.
-// chainRulesError is separate as eth_sendUserOperation ignores it for queued
-// userOperations.
 export const validateSubmission = async ({
     rpcHandler,
     userOp,
@@ -249,14 +245,10 @@ export const validateSubmission = async ({
     entryPoint: Address
     apiVersion: ApiVersion
     isBoosted: boolean
-}): Promise<{
-    error?: SubmissionError
-    chainRulesError?: SubmissionError
-}> => {
-    const { config } = rpcHandler
+}): Promise<RpcError | undefined> => {
     const { InvalidFields, SimulateValidation } = ERC7769Errors
 
-    const [eip7702Auth, gasPrice, pvg, maxPvg, chainRules] = await Promise.all([
+    const [eip7702Auth, gasPrice, pvg, maxPvg] = await Promise.all([
         rpcHandler.validateEip7702Auth({
             userOp,
             validateSignature: true
@@ -268,25 +260,23 @@ export const validateSubmission = async ({
             userOp,
             entryPoint,
             isBoosted,
-            config
+            config: rpcHandler.config
         }),
-        validateMaxPvg({ rpcHandler, userOp, entryPoint, isBoosted }),
-        validateChainRules({ rpcHandler, userOp, entryPoint, config })
+        validateMaxPvg({ rpcHandler, userOp, entryPoint, isBoosted })
     ])
 
     const toError = (
         [isValid, message]: [boolean, string],
         code: ERC7769Errors
-    ): SubmissionError | undefined => (isValid ? undefined : { message, code })
+    ): RpcError | undefined =>
+        isValid ? undefined : new RpcError(message, code)
 
-    return {
-        error:
-            toError(eip7702Auth, InvalidFields) ??
-            toError(gasPrice, InvalidFields) ??
-            toError(pvg, SimulateValidation) ??
-            toError(maxPvg, InvalidFields),
-        chainRulesError: toError(chainRules, InvalidFields)
-    }
+    return (
+        toError(eip7702Auth, InvalidFields) ??
+        toError(gasPrice, InvalidFields) ??
+        toError(pvg, SimulateValidation) ??
+        toError(maxPvg, InvalidFields)
+    )
 }
 
 const getUserOpValidationResult = async ({
@@ -403,7 +393,8 @@ export async function addToMempoolIfValid({
     const [
         { queuedUserOps, validationResult },
         currentNonceSeq,
-        { error, chainRulesError }
+        submissionError,
+        [isChainRulesValid, chainRulesError]
     ] = await Promise.all([
         getUserOpValidationResult({ rpcHandler, userOp, entryPoint }),
         rpcHandler.getNonceSeq({ userOp, entryPoint }),
@@ -413,12 +404,21 @@ export async function addToMempoolIfValid({
             entryPoint,
             apiVersion,
             isBoosted
+        }),
+        validateChainRules({
+            rpcHandler,
+            userOp,
+            entryPoint,
+            config: rpcHandler.config
         })
     ])
 
-    if (error) {
-        rpcHandler.eventManager.emitFailedValidation(userOpHash, error.message)
-        throw new RpcError(error.message, error.code)
+    if (submissionError) {
+        rpcHandler.eventManager.emitFailedValidation(
+            userOpHash,
+            submissionError.message
+        )
+        throw submissionError
     }
 
     // Nonce validation
@@ -444,12 +444,12 @@ export async function addToMempoolIfValid({
     }
 
     // Chain rules validation
-    if (chainRulesError) {
+    if (!isChainRulesValid) {
         rpcHandler.eventManager.emitFailedValidation(
             userOpHash,
-            chainRulesError.message
+            chainRulesError
         )
-        throw new RpcError(chainRulesError.message, chainRulesError.code)
+        throw new RpcError(chainRulesError, ERC7769Errors.InvalidFields)
     }
 
     // userOp validation

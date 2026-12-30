@@ -25,6 +25,7 @@ import type { RpcHandler } from "../rpcHandler"
 import { getBoostedUserOpError } from "./boost_sendUserOperation"
 import {
     addToMempoolIfValid,
+    validateChainRules,
     validateSubmission
 } from "./eth_sendUserOperation"
 
@@ -260,16 +261,27 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
             chainId: rpcHandler.config.chainId
         })
 
-        const { error, chainRulesError } = await validateSubmission({
-            rpcHandler,
-            userOp,
-            entryPoint,
-            apiVersion,
-            isBoosted
-        })
-        const submissionError = error ?? chainRulesError
+        const [submissionError, [isChainRulesValid, chainRulesError]] =
+            await Promise.all([
+                validateSubmission({
+                    rpcHandler,
+                    userOp,
+                    entryPoint,
+                    apiVersion,
+                    isBoosted
+                }),
+                validateChainRules({
+                    rpcHandler,
+                    userOp,
+                    entryPoint,
+                    config: rpcHandler.config
+                })
+            ])
         if (submissionError) {
             return reject(submissionError.message, submissionError.code)
+        }
+        if (!isChainRulesValid) {
+            return reject(chainRulesError)
         }
 
         // Prepare bundle
