@@ -14,7 +14,6 @@ import {
     toHex,
     zeroAddress
 } from "viem"
-import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import {
     type EntryPointVersion,
     type UserOperation,
@@ -26,6 +25,7 @@ import {
     formatUserOperationRequest,
     getUserOperationHash
 } from "viem/account-abstraction"
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import {
     afterAll,
