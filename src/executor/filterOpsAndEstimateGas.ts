@@ -26,7 +26,11 @@ import { formatAbiItemWithArgs } from "viem/utils"
 import type { AltoConfig } from "../createConfig"
 import { getArbitrumL1GasEstimate } from "../rpc/estimation/preVerificationGas"
 import { pimlicoSimulationsAbi } from "../types/contracts/PimlicoSimulations"
-import { getEip7702DelegationOverrides } from "../utils/eip7702"
+import {
+    getEip7702AuthAddress,
+    getEip7702DelegationOverrides,
+    isDelegatedTo
+} from "../utils/eip7702"
 import { getFilterOpsStateOverride } from "../utils/entryPointOverrides"
 import { getEthCallSender } from "./senderManager"
 import { getBundleGasLimit } from "./utils"
@@ -266,7 +270,15 @@ const validateEip7702AuthNonces = async ({
         const expectedNonce = onchainNonces[i]
         const authNonce = userOpInfo.userOp.eip7702Auth.nonce
 
-        if (authNonce === expectedNonce) {
+        // Same exception as validateEip7702Auth
+        if (
+            authNonce === expectedNonce ||
+            (await isDelegatedTo({
+                publicClient,
+                account: userOpInfo.userOp.sender,
+                delegate: getEip7702AuthAddress(userOpInfo.userOp.eip7702Auth)
+            }))
+        ) {
             validEip7702UserOps.push(userOpInfo)
         } else {
             rejectedUserOps.push({

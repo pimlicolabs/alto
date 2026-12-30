@@ -265,8 +265,7 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
             userOp,
             entryPoint,
             apiVersion,
-            isBoosted,
-            allowNonceMismatchIfDelegated: true
+            isBoosted
         })
         const submissionError = error ?? chainRulesError
         if (submissionError) {

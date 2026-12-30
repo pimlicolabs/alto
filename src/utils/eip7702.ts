@@ -1,4 +1,9 @@
-import { type Address, type StateOverride, concat } from "viem"
+import {
+    type Address,
+    type PublicClient,
+    type StateOverride,
+    concat
+} from "viem"
 import type { UserOperation } from "../types/schemas"
 
 // EIP-2780 / EIP-8037 authorization costs
@@ -18,6 +23,19 @@ export const getEip7702AuthAddress = (
     return "address" in eip7702Auth
         ? eip7702Auth.address
         : eip7702Auth.contractAddress
+}
+
+export const isDelegatedTo = async ({
+    publicClient,
+    account,
+    delegate
+}: {
+    publicClient: PublicClient
+    account: Address
+    delegate: Address
+}): Promise<boolean> => {
+    const code = await publicClient.getCode({ address: account })
+    return code?.toLowerCase() === concat(["0xef0100", delegate]).toLowerCase()
 }
 
 export const getEip7702DelegationOverrides = (

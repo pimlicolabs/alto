@@ -242,15 +242,13 @@ export const validateSubmission = async ({
     userOp,
     entryPoint,
     apiVersion,
-    isBoosted,
-    allowNonceMismatchIfDelegated = false
+    isBoosted
 }: {
     rpcHandler: RpcHandler
     userOp: UserOperation
     entryPoint: Address
     apiVersion: ApiVersion
     isBoosted: boolean
-    allowNonceMismatchIfDelegated?: boolean
 }): Promise<{
     error?: SubmissionError
     chainRulesError?: SubmissionError
@@ -261,8 +259,7 @@ export const validateSubmission = async ({
     const [eip7702Auth, gasPrice, pvg, maxPvg, chainRules] = await Promise.all([
         rpcHandler.validateEip7702Auth({
             userOp,
-            validateSignature: true,
-            allowNonceMismatchIfDelegated
+            validateSignature: true
         }),
         rpcHandler.validateUserOpGasPrice({ userOp, apiVersion, isBoosted }),
         validatePvg({
