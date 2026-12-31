@@ -41,11 +41,14 @@ export const getSenderCreatorOverride = (entryPoint: Address) => {
 export const getFilterOpsStateOverride = ({
     version,
     entryPoint,
-    baseFeePerGas
+    baseFeePerGas,
+    expiryBuffer = 0
 }: {
     version: EntryPointVersion
     entryPoint: Address
     baseFeePerGas: bigint
+    // Seconds until the expected inclusion, userOps expiring before then fail.
+    expiryBuffer?: number
 }): StateOverride => {
     const senderCreatorOverride = getSenderCreatorOverride(entryPoint)
     const baseFeeSlot = keccak256(toHex("BLOCK_BASE_FEE_PER_GAS"))
@@ -53,7 +56,12 @@ export const getFilterOpsStateOverride = ({
 
     // Get current timestamp in seconds (block.timestamp is in seconds)
     const timestampSlot = keccak256(toHex("BLOCK_TIMESTAMP"))
-    const timestampValue = toHex(Math.floor(Date.now() / 1000), { size: 32 })
+    const timestamp = Math.floor(Date.now() / 1000)
+    const timestampValue = toHex(timestamp, { size: 32 })
+
+    // validUntil is checked against this timestamp, validAfter against the current one
+    const expirySlot = keccak256(toHex("EXPIRY_TIMESTAMP"))
+    const expiryValue = toHex(timestamp + expiryBuffer, { size: 32 })
 
     let code: Hex
     switch (version) {
@@ -90,6 +98,10 @@ export const getFilterOpsStateOverride = ({
                 {
                     slot: timestampSlot,
                     value: timestampValue
+                },
+                {
+                    slot: expirySlot,
+                    value: expiryValue
                 }
             ]
         }

@@ -21,6 +21,7 @@ import "account-abstraction-v9/utils/Exec.sol";
 import "@openzeppelin-v5.1.0/contracts/utils/introspection/ERC165.sol";
 import "@openzeppelin-v5.1.0/contracts/utils/cryptography/EIP712.sol";
 
+import "../ExpiryOverrideHelper.sol";
 import "../SimulationOverrideHelper.sol";
 import "./IEntryPointFilterOpsOverride.sol";
 
@@ -765,7 +766,7 @@ contract EntryPointFilterOpsOverride09 is
         } else {
             // solhint-disable-next-line not-rely-on-time
             uint256 blockTimestamp = SimulationOverrideHelper.getBlockTimestamp();
-            outOfValidityRange = blockTimestamp > data.validUntil || blockTimestamp <= data.validAfter;
+            outOfValidityRange = ExpiryOverrideHelper.getExpiryTimestamp() > data.validUntil || blockTimestamp <= data.validAfter;
             isBlockRange = false;
         }
         aggregator = data.aggregator;

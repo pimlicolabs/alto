@@ -20,6 +20,7 @@ import "account-abstraction-v6/core/Helpers.sol";
 import "account-abstraction-v6/core/NonceManager.sol";
 
 import "@openzeppelin-v4.8.3/contracts/security/ReentrancyGuard.sol";
+import "../ExpiryOverrideHelper.sol";
 import "../SimulationOverrideHelper.sol";
 
 contract EntryPointFilterOpsOverride06 is IEntryPoint, StakeManager, NonceManager, ReentrancyGuard {
@@ -531,7 +532,7 @@ contract EntryPointFilterOpsOverride06 is IEntryPoint, StakeManager, NonceManage
         }
         ValidationData memory data = _parseValidationData(validationData);
         uint256 blockTimestamp = SimulationOverrideHelper.getBlockTimestamp();
-        outOfTimeRange = blockTimestamp > data.validUntil || blockTimestamp < data.validAfter;
+        outOfTimeRange = ExpiryOverrideHelper.getExpiryTimestamp() > data.validUntil || blockTimestamp < data.validAfter;
         aggregator = data.aggregator;
     }
 

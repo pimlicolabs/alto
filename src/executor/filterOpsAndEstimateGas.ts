@@ -95,7 +95,8 @@ export const getFilterOpsResult = async ({
         publicClient,
         pimlicoSimulationContract,
         codeOverrideSupport,
-        fixedGasLimitForEstimation
+        fixedGasLimitForEstimation,
+        blockTime
     } = config
 
     if (!pimlicoSimulationContract) {
@@ -118,7 +119,8 @@ export const getFilterOpsResult = async ({
             ...getFilterOpsStateOverride({
                 version,
                 entryPoint,
-                baseFeePerGas: networkBaseFee
+                baseFeePerGas: networkBaseFee,
+                expiryBuffer: Math.ceil(blockTime / 1000)
             }),
             // Paying an empty account costs extra new account gas that the
             // funded onchain beneficiary doesn't incur.
