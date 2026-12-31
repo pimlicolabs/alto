@@ -374,9 +374,10 @@ export class UnsafeValidator implements InterfaceValidator {
     }
 
     // Minimum seconds a userOp must remain valid for. Two blocks, so that it
-    // outlives the one block buffer applied when bundling.
+    // outlives the one block buffer applied when bundling. At least 5s, as
+    // blockTime can be the flashblock interval, shorter than the real block time.
     getExpiryBuffer(): number {
-        return Math.ceil((2 * this.config.blockTime) / 1000)
+        return Math.max(5, Math.ceil((2 * this.config.blockTime) / 1000))
     }
 
     parseValidationData(validationData: bigint): {
