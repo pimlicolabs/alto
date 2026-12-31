@@ -304,17 +304,18 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
             submissionAttempts: 0
         }
         // Only one request may send a given userOp or nonce, the bundles of the
-        // others would revert onchain. Runs alongside the simulation to keep
-        // latency low, sendBundleNow awaits it before sending.
-        const claim = rpcHandler.mempool.store.tryAddProcessing({
+        // others would revert onchain.
+        const claim = await rpcHandler.mempool.store.tryAddProcessing({
             entryPoint,
             userOpInfo
         })
+        if (!claim.valid) {
+            return reject(claim.reason)
+        }
 
         const sendStart = Date.now()
         const result = await rpcHandler.executorManager.sendBundleNow({
             userOpBundle: bundle,
-            claim,
             walletTimeoutMs: Math.max(
                 0,
                 Math.min(
@@ -331,19 +332,11 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
 
         // No executor freed up in time.
         if (result && !result.success && result.status === "no_executor") {
-            const claimResult = await claim
-            if (!claimResult.valid) {
-                return reject(claimResult.reason)
-            }
             await rpcHandler.mempool.store.removeProcessing({
                 entryPoint,
                 userOpInfos: [userOpInfo]
             })
             return await addToMempool("no free executor")
-        }
-
-        if (result && !result.success && result.status === "conflict") {
-            return reject(result.reason)
         }
 
         // Failures on our side are server errors: the RPC server reports

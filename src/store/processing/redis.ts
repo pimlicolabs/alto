@@ -7,10 +7,6 @@ import type { ConflictType } from "../types"
 import { InMemoryProcessingStore } from "./memory"
 import type { ProcessingConflict, ProcessingStore } from "./types"
 
-// The claim runs alongside the bundle simulation. Past this the userOp is sent
-// without it, so that a slow Redis can't delay inclusion.
-const CLAIM_TIMEOUT_MS = 50
-
 // KEYS: userOps, senderNonce, deployment, eip7702Auth
 // ARGV: userOpHash, senderNonceId, sender, isDeployment, hasEip7702Auth
 const TRY_ADD_PROCESSING_SCRIPT = `
@@ -112,18 +108,12 @@ export class RedisProcessingStore implements ProcessingStore {
         await multi.exec()
     }
 
-    // Throws if Redis fails or is too slow. The userOp is then only marked
-    // locally, which still catches conflicts within this instance.
     async tryAddProcessing(
         userOpInfo: UserOpInfo
     ): Promise<ProcessingConflict | undefined> {
-        const localConflict = await this.localStore.tryAddProcessing(userOpInfo)
-        if (localConflict) {
-            return localConflict
-        }
-
         const { userOpHash, userOp } = userOpInfo
-        const claim = this.redis.eval(
+
+        const conflict = (await this.redis.eval(
             TRY_ADD_PROCESSING_SCRIPT,
             4, // number of keys
             this.processingUserOpsSet,
@@ -135,23 +125,13 @@ export class RedisProcessingStore implements ProcessingStore {
             userOp.sender,
             isDeployment(userOp) ? "1" : "0",
             userOp.eip7702Auth ? "1" : "0"
-        ) as Promise<ProcessingConflict | null>
-
-        let timer: ReturnType<typeof setTimeout> | undefined
-        const timeout = new Promise<never>((_, reject) => {
-            timer = setTimeout(
-                () => reject(new Error("timed out claiming the userOp")),
-                CLAIM_TIMEOUT_MS
-            )
-        })
-
-        const conflict = await Promise.race([claim, timeout]).finally(() =>
-            clearTimeout(timer)
-        )
+        )) as ProcessingConflict | null
         if (conflict) {
-            await this.localStore.removeProcessing([userOpInfo])
             return conflict
         }
+
+        // Store locally for this instance's shutdown recovery
+        await this.localStore.addProcessing([userOpInfo])
         return undefined
     }
 

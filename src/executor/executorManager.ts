@@ -1,6 +1,5 @@
 import type { GasPriceManager } from "@alto/handlers"
 import type { Mempool } from "@alto/mempool"
-import type { ValidationResult } from "@alto/store"
 import type {
     Address,
     BundleSend,
@@ -63,13 +62,6 @@ export type SendBundleResult =
           // No executor wallet freed up in time, nothing was sent. Only
           // returned by sendBundleNow.
           status: "no_executor"
-      }
-    | {
-          success: false
-          // The userOp is already being processed by another request, nothing
-          // was sent. Only returned by sendBundleNow.
-          status: "conflict"
-          reason: string
       }
 
 export class ExecutorManager {
@@ -370,37 +362,30 @@ export class ExecutorManager {
     //   the caller answers with an error, so they must not land later.
     // - it waits at most walletTimeoutMs for a free executor wallet, then
     //   returns no_executor and leaves the userOp to the caller.
-    // - it sends only if claim, the result of tryAddProcessing, is valid. The
-    //   claim is awaited after the simulation starts so it adds no latency.
     // Once sent, tracking, inclusion and resubmission are left to the block
     // loop as usual.
     async sendBundleNow({
         userOpBundle,
-        walletTimeoutMs,
-        claim
+        walletTimeoutMs
     }: {
         userOpBundle: UserOperationBundle
         walletTimeoutMs: number
-        claim: Promise<ValidationResult>
     }): Promise<SendBundleResult | undefined> {
         return await this.sendBundleWithSpan({
             userOpBundle,
             instant: true,
-            walletTimeoutMs,
-            claim
+            walletTimeoutMs
         })
     }
 
     private async sendBundleWithSpan({
         userOpBundle,
         instant,
-        walletTimeoutMs,
-        claim
+        walletTimeoutMs
     }: {
         userOpBundle: UserOperationBundle
         instant: boolean
         walletTimeoutMs?: number
-        claim?: Promise<ValidationResult>
     }): Promise<SendBundleResult | undefined> {
         const { entryPoint, userOps } = userOpBundle
         if (userOps.length === 0) {
@@ -419,8 +404,7 @@ export class ExecutorManager {
                     userOpBundle,
                     span,
                     instant,
-                    walletTimeoutMs,
-                    claim
+                    walletTimeoutMs
                 })
         })
     }
@@ -453,8 +437,7 @@ export class ExecutorManager {
         userOpBundle,
         span,
         instant,
-        walletTimeoutMs,
-        claim
+        walletTimeoutMs
     }: {
         userOpBundle: UserOperationBundle
         span: Span
@@ -462,8 +445,6 @@ export class ExecutorManager {
         instant: boolean
         // How long an instant bundle waits for a free wallet.
         walletTimeoutMs?: number
-        // Whether an instant bundle may be sent, see sendBundleNow.
-        claim?: Promise<ValidationResult>
     }): Promise<SendBundleResult> {
         const { entryPoint, userOps, version } = userOpBundle
 
@@ -515,19 +496,6 @@ export class ExecutorManager {
             )
             return []
         })
-
-        // Don't drop the userOp here, that would release the claim of the
-        // request that is processing it.
-        const claimResult = await claim
-        if (claimResult && !claimResult.valid) {
-            span.setAttribute("bundle.outcome", "conflict")
-            await this.senderManager.markWalletProcessed(wallet)
-            return {
-                success: false,
-                status: "conflict",
-                reason: claimResult.reason
-            }
-        }
 
         if (!gasPriceParams || nonce === undefined) {
             span.setAttribute("bundle.outcome", "gas_params_unavailable")
