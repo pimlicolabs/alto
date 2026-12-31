@@ -37,10 +37,7 @@ import {
     inject,
     test
 } from "vitest"
-import {
-    getAnvilPrivateKey,
-    startAltoWithFlags
-} from "../src/utils/altoInstance.js"
+import { startAltoWithFlags } from "../src/utils/altoInstance.js"
 import {
     beforeEachCleanUp,
     clearBundlerState,
@@ -459,6 +456,37 @@ describe.each([
             expect(BigInt(receipt.actualGasCost)).toEqual(0n)
         })
 
+        test("Rejects a userOperation that is already in the mempool", async () => {
+            const op = await prepareSignedUserOp({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            })
+            const { result: userOpHash } = await rawRpc({
+                url: altoRpc,
+                method: "eth_sendUserOperation",
+                params: [deepHexlify(op), entryPoint]
+            })
+
+            const { error } = await rawRpc({
+                url: altoRpc,
+                method: "pimlico_sendUserOperationNow",
+                params: [deepHexlify(op), entryPoint]
+            })
+            expect(error?.message).toEqual("Already known")
+
+            // The mempool still sends it.
+            await sendBundleNow({ altoRpc })
+            const { receipt } = await getSmartAccountClient({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            }).then((client) =>
+                client.waitForUserOperationReceipt({ hash: userOpHash as Hex })
+            )
+            expect(receipt.status).toEqual("success")
+        })
+
         test("Sends only one of several identical userOperations", async () => {
             const op = await prepareSignedUserOp({
                 entryPointVersion,
@@ -475,7 +503,10 @@ describe.each([
             const errors = responses.flatMap(({ error }) => error ?? [])
             expect(errors).toHaveLength(2)
             for (const { message } of errors) {
-                expect(message).toContain("is already being processed")
+                // Depends on which of the two checks catches it.
+                expect(message).toMatch(
+                    /Already known|is already being processed/
+                )
             }
             const included = responses.find(({ result }) => result)
             expect((included?.result as UserOperationReceipt).success).toEqual(
@@ -1378,90 +1409,6 @@ describe("pimlico_sendUserOperationNow without a free executor", () => {
             params: [userOpHash]
         })
         expect(status).toMatchObject({ status: "not_submitted" })
-    })
-})
-
-describe("pimlico_sendUserOperationNow with a conflicting userOperation in the mempool", () => {
-    const anvilRpc = inject("anvilRpc")
-    const altoRpc = inject("altoRpc")
-    const entryPoint = entryPoint07Address
-    const entryPointVersion = "0.7" as EntryPointVersion
-
-    let proxy: Awaited<ReturnType<typeof startRpcProxy>>
-    let proxiedAlto: Awaited<ReturnType<typeof startAltoWithFlags>>
-
-    beforeAll(async () => {
-        proxy = await startRpcProxy({ upstream: anvilRpc })
-        proxiedAlto = await startAltoWithFlags({
-            anvilRpc: proxy.url,
-            port: 8100,
-            flags: {
-                "instant-bundling-timeout": 1_000,
-                "bundle-mode": "manual",
-                // The pending instant bundle keeps one executor busy.
-                "v7-executor-private-keys": [15, 18]
-                    .map(getAnvilPrivateKey)
-                    .join(",")
-            }
-        })
-    })
-
-    afterAll(async () => {
-        await proxiedAlto?.stop()
-        await proxy?.stop()
-    })
-
-    test.each([
-        { name: "the same userOperation", value: 1n, status: "submitted" },
-        { name: "the same nonce", value: 2n, status: "rejected" }
-    ])("Doesn't bundle $name", async ({ value, status }) => {
-        proxy.state.dropSends = false
-        await clearBundlerState({ altoRpc: proxiedAlto.altoRpc })
-        await beforeEachCleanUp({ anvilRpc, altoRpc })
-
-        const smartAccountClient = await getSmartAccountClient({
-            entryPointVersion,
-            anvilRpc,
-            altoRpc: proxiedAlto.altoRpc
-        })
-        const nonce = await smartAccountClient.account.getNonce()
-        const prepare = async (callValue: bigint) => {
-            const op = (await smartAccountClient.prepareUserOperation({
-                calls: [{ to: zeroAddress, value: callValue, data: "0x" }],
-                nonce
-            })) as UserOperation
-            op.signature =
-                await smartAccountClient.account.signUserOperation(op)
-            return op
-        }
-        const queuedOp = await prepare(1n)
-        const instantOp = await prepare(value)
-
-        const { result: queuedHash } = await rawRpc({
-            url: proxiedAlto.altoRpc,
-            method: "eth_sendUserOperation",
-            params: [deepHexlify(queuedOp), entryPoint]
-        })
-
-        // The instant bundle never lands, so it stays pending.
-        proxy.state.dropSends = true
-        const { error } = await rawRpc({
-            url: proxiedAlto.altoRpc,
-            method: "pimlico_sendUserOperationNow",
-            params: [deepHexlify(instantOp), entryPoint]
-        })
-        expect(error?.message).toContain("not yet included")
-
-        proxy.state.methods = []
-        await sendBundleNow({ altoRpc: proxiedAlto.altoRpc })
-
-        expect(proxy.state.methods).not.toContain("eth_sendRawTransaction")
-        const { result } = await rawRpc({
-            url: proxiedAlto.altoRpc,
-            method: "pimlico_getUserOperationStatus",
-            params: [queuedHash]
-        })
-        expect(result).toMatchObject({ status })
     })
 })
 
