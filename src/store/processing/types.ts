@@ -10,7 +10,7 @@ export interface ProcessingStore {
     addProcessing(userOpInfos: UserOpInfo[]): Promise<void>
     // Atomically checks for conflicts and marks the userOp as processing.
     // Returns the conflict if there is one, in which case nothing is marked.
-    tryAddProcessing(
+    addProcessingForSendNow(
         userOpInfo: UserOpInfo
     ): Promise<ProcessingConflict | undefined>
     removeProcessing(userOpInfos: UserOpInfo[]): Promise<void>

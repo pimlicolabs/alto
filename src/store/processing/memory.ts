@@ -44,7 +44,7 @@ export class InMemoryProcessingStore implements ProcessingStore {
         }
     }
 
-    async tryAddProcessing(
+    async addProcessingForSendNow(
         userOpInfo: UserOpInfo
     ): Promise<ProcessingConflict | undefined> {
         const { userOpHash, userOp } = userOpInfo

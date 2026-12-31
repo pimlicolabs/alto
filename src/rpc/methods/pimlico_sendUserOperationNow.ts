@@ -305,7 +305,7 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
         }
         // Only one request may send a given userOp or nonce, the bundles of the
         // others would revert onchain.
-        const claim = await rpcHandler.mempool.store.tryAddProcessing({
+        const claim = await rpcHandler.mempool.store.addProcessingForSendNow({
             entryPoint,
             userOpInfo
         })

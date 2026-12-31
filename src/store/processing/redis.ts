@@ -9,7 +9,7 @@ import type { ProcessingConflict, ProcessingStore } from "./types"
 
 // KEYS: userOps, senderNonce, deployment, eip7702Auth
 // ARGV: userOpHash, senderNonceId, sender, isDeployment, hasEip7702Auth
-const TRY_ADD_PROCESSING_SCRIPT = `
+const ADD_PROCESSING_FOR_SEND_NOW_SCRIPT = `
 if redis.call("SISMEMBER", KEYS[1], ARGV[1]) == 1 then
     return "already_known"
 end
@@ -108,13 +108,13 @@ export class RedisProcessingStore implements ProcessingStore {
         await multi.exec()
     }
 
-    async tryAddProcessing(
+    async addProcessingForSendNow(
         userOpInfo: UserOpInfo
     ): Promise<ProcessingConflict | undefined> {
         const { userOpHash, userOp } = userOpInfo
 
         const conflict = (await this.redis.eval(
-            TRY_ADD_PROCESSING_SCRIPT,
+            ADD_PROCESSING_FOR_SEND_NOW_SCRIPT,
             4, // number of keys
             this.processingUserOpsSet,
             this.processingSenderNonceSet,

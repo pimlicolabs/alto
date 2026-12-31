@@ -48,10 +48,11 @@ export type MempoolStore = {
 
     // Conflict tracking (replaces processing/submitted pools).
     addProcessing: (args: EntryPointUserOpInfosParam) => Promise<void>
-    // Atomic checkDuplicatesAndConflicts + addProcessing, for userOps that skip
-    // the outstanding pool. If invalid, the userOp isn't marked as processing
-    // and must not be passed to removeProcessing.
-    tryAddProcessing: (
+    // For pimlico_sendUserOperationNow, whose userOps skip the outstanding pool:
+    // checks for conflicts and marks the userOp as processing in one atomic
+    // step. If invalid, the userOp isn't marked as processing and must not be
+    // passed to removeProcessing.
+    addProcessingForSendNow: (
         args: EntryPointUserOpInfoParam
     ) => Promise<ValidationResult>
     removeProcessing: (args: EntryPointUserOpInfosParam) => Promise<void>

@@ -185,13 +185,14 @@ export const createMempoolStore = ({
                 sentry.captureException(err)
             }
         },
-        tryAddProcessing: async ({
+        addProcessingForSendNow: async ({
             entryPoint,
             userOpInfo
         }: EntryPointUserOpInfoParam) => {
             try {
                 const { processing } = getStoreHandlers(entryPoint)
-                const conflict = await processing.tryAddProcessing(userOpInfo)
+                const conflict =
+                    await processing.addProcessingForSendNow(userOpInfo)
                 return conflict
                     ? { valid: false, reason: CONFLICT_REASONS[conflict] }
                     : { valid: true }
