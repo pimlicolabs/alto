@@ -2,7 +2,7 @@ import type { UserOpInfo, UserOperation } from "@alto/types"
 import { isDeployment } from "@alto/utils"
 import type { Address, Hex } from "viem"
 import type { ConflictType } from "../types"
-import type { ProcessingConflict, ProcessingStore } from "./types"
+import type { ProcessingStore } from "./types"
 
 export class InMemoryProcessingStore implements ProcessingStore {
     // Use Sets for boolean membership tracking (matching Redis store)
@@ -44,33 +44,23 @@ export class InMemoryProcessingStore implements ProcessingStore {
         }
     }
 
-    async addProcessingForSendNow(
-        userOpInfo: UserOpInfo
-    ): Promise<ProcessingConflict | undefined> {
-        const { userOpHash, userOp } = userOpInfo
-
-        // No awaits between the checks and the add, so this is atomic.
-        if (this.processingUserOpsSet.has(userOpHash)) {
-            return "already_known"
-        }
+    async claimForSendNow(userOp: UserOperation): Promise<boolean> {
+        const { sender, nonce } = userOp
+        const senderNonceId = this.encodeSenderNonceId(sender, nonce)
+        const isDeploymentOp = isDeployment(userOp)
 
         if (
-            isDeployment(userOp) &&
-            this.processingDeploymentSet.has(userOp.sender)
+            this.processingSenderNonceSet.has(senderNonceId) ||
+            (isDeploymentOp && this.processingDeploymentSet.has(sender))
         ) {
-            return "conflicting_deployment"
+            return false
         }
 
-        const senderNonceId = this.encodeSenderNonceId(
-            userOp.sender,
-            userOp.nonce
-        )
-        if (this.processingSenderNonceSet.has(senderNonceId)) {
-            return "conflicting_nonce"
+        this.processingSenderNonceSet.add(senderNonceId)
+        if (isDeploymentOp) {
+            this.processingDeploymentSet.add(sender)
         }
-
-        await this.addProcessing([userOpInfo])
-        return undefined
+        return true
     }
 
     async removeProcessing(userOpInfos: UserOpInfo[]): Promise<void> {
@@ -86,10 +76,7 @@ export class InMemoryProcessingStore implements ProcessingStore {
             // Remove from all sets
             this.processingUserOpsSet.delete(userOpHash)
             this.processingSenderNonceSet.delete(senderNonceId)
-
-            if (isDeployment(userOp)) {
-                this.processingDeploymentSet.delete(userOp.sender)
-            }
+            this.processingDeploymentSet.delete(userOp.sender)
 
             if (userOp.eip7702Auth) {
                 this.processingEip7702AuthSet.delete(userOp.sender)

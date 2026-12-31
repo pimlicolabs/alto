@@ -1,8 +1,6 @@
 import { getUserOpHashes } from "@alto/executor"
 import {
-    type ConflictType,
     type EntryPointUserOpHashParam,
-    type EntryPointUserOpInfoParam,
     type EntryPointUserOpInfosParam,
     type MempoolStore,
     type OutstandingStore,
@@ -16,16 +14,6 @@ import type { Logger, Metrics } from "@alto/utils"
 import * as sentry from "@sentry/node"
 import type { Address } from "viem"
 import type { AltoConfig } from "../createConfig"
-
-const CONFLICT_REASONS: Record<ConflictType | "already_known", string> = {
-    already_known: "Already known",
-    conflicting_deployment:
-        "AA10 invalid account deployment: Another deployment operation for this sender is already being processed",
-    conflicting_nonce:
-        "AA25 invalid account nonce: Another UserOperation with same sender and nonce is already being processed",
-    conflicting_7702_auth:
-        "AA10 sender already constructed: Sender already has an inflight EIP-7702 authorization"
-}
 
 export const createMempoolStore = ({
     config,
@@ -185,25 +173,14 @@ export const createMempoolStore = ({
                 sentry.captureException(err)
             }
         },
-        addProcessingForSendNow: async ({
-            entryPoint,
-            userOpInfo
-        }: EntryPointUserOpInfoParam) => {
+        claimForSendNow: async ({ entryPoint, userOp }) => {
             try {
                 const { processing } = getStoreHandlers(entryPoint)
-                const conflict =
-                    await processing.addProcessingForSendNow(userOpInfo)
-                return conflict
-                    ? { valid: false, reason: CONFLICT_REASONS[conflict] }
-                    : { valid: true }
+                return await processing.claimForSendNow(userOp)
             } catch (err) {
-                // Inclusion matters more than catching a duplicate.
-                logger.error(
-                    { err, userOpHash: userOpInfo.userOpHash },
-                    "Failed to claim userOp, sending it anyway"
-                )
+                logger.error({ err }, "Failed to claim userOp, sending anyway")
                 sentry.captureException(err)
-                return { valid: true }
+                return true
             }
         },
         removeProcessing: async ({
@@ -242,12 +219,29 @@ export const createMempoolStore = ({
             if (isInOutstanding || isInProcessing) {
                 return {
                     valid: false,
-                    reason: CONFLICT_REASONS.already_known
+                    reason: "Already known"
                 }
             }
 
-            if (wouldConflict) {
-                return { valid: false, reason: CONFLICT_REASONS[wouldConflict] }
+            if (wouldConflict === "conflicting_deployment") {
+                return {
+                    valid: false,
+                    reason: "AA10 invalid account deployment: Another deployment operation for this sender is already being processed"
+                }
+            }
+
+            if (wouldConflict === "conflicting_nonce") {
+                return {
+                    valid: false,
+                    reason: "AA25 invalid account nonce: Another UserOperation with same sender and nonce is already being processed"
+                }
+            }
+
+            if (wouldConflict === "conflicting_7702_auth") {
+                return {
+                    valid: false,
+                    reason: "AA10 sender already constructed: Sender already has an inflight EIP-7702 authorization"
+                }
             }
 
             return { valid: true }

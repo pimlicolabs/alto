@@ -5,30 +5,7 @@ import type { Address, Hex } from "viem"
 import type { AltoConfig } from "../../createConfig"
 import type { ConflictType } from "../types"
 import { InMemoryProcessingStore } from "./memory"
-import type { ProcessingConflict, ProcessingStore } from "./types"
-
-// KEYS: userOps, senderNonce, deployment, eip7702Auth
-// ARGV: userOpHash, senderNonceId, sender, isDeployment, hasEip7702Auth
-const ADD_PROCESSING_FOR_SEND_NOW_SCRIPT = `
-if redis.call("SISMEMBER", KEYS[1], ARGV[1]) == 1 then
-    return "already_known"
-end
-if ARGV[4] == "1" and redis.call("SISMEMBER", KEYS[3], ARGV[3]) == 1 then
-    return "conflicting_deployment"
-end
-if redis.call("SISMEMBER", KEYS[2], ARGV[2]) == 1 then
-    return "conflicting_nonce"
-end
-redis.call("SADD", KEYS[1], ARGV[1])
-redis.call("SADD", KEYS[2], ARGV[2])
-if ARGV[4] == "1" then
-    redis.call("SADD", KEYS[3], ARGV[3])
-end
-if ARGV[5] == "1" then
-    redis.call("SADD", KEYS[4], ARGV[3])
-end
-return false
-`
+import type { ProcessingStore } from "./types"
 
 // Hybrid Redis + In-Memory Processing Store
 //
@@ -108,31 +85,30 @@ export class RedisProcessingStore implements ProcessingStore {
         await multi.exec()
     }
 
-    async addProcessingForSendNow(
-        userOpInfo: UserOpInfo
-    ): Promise<ProcessingConflict | undefined> {
-        const { userOpHash, userOp } = userOpInfo
+    // SADD returns 0 if the member is already in the set, so only one caller
+    // gets the claim.
+    async claimForSendNow(userOp: UserOperation): Promise<boolean> {
+        const { sender, nonce } = userOp
+        const senderNonceId = this.encodeSenderNonceId(sender, nonce)
 
-        const conflict = (await this.redis.eval(
-            ADD_PROCESSING_FOR_SEND_NOW_SCRIPT,
-            4, // number of keys
-            this.processingUserOpsSet,
-            this.processingSenderNonceSet,
-            this.processingDeploymentSet,
-            this.processingEip7702AuthSet,
-            userOpHash,
-            this.encodeSenderNonceId(userOp.sender, userOp.nonce),
-            userOp.sender,
-            isDeployment(userOp) ? "1" : "0",
-            userOp.eip7702Auth ? "1" : "0"
-        )) as ProcessingConflict | null
-        if (conflict) {
-            return conflict
+        if (
+            (await this.redis.sadd(
+                this.processingSenderNonceSet,
+                senderNonceId
+            )) === 0
+        ) {
+            return false
         }
 
-        // Store locally for this instance's shutdown recovery
-        await this.localStore.addProcessing([userOpInfo])
-        return undefined
+        if (
+            isDeployment(userOp) &&
+            (await this.redis.sadd(this.processingDeploymentSet, sender)) === 0
+        ) {
+            await this.redis.srem(this.processingSenderNonceSet, senderNonceId)
+            return false
+        }
+
+        return true
     }
 
     async removeProcessing(userOpInfos: UserOpInfo[]): Promise<void> {

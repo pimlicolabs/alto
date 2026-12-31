@@ -284,6 +284,17 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
             return reject(chainRulesError)
         }
 
+        // Parallel bundles for the same nonce would revert onchain.
+        const claimed = await rpcHandler.mempool.store.claimForSendNow({
+            entryPoint,
+            userOp
+        })
+        if (!claimed) {
+            return reject(
+                "A conflicting userOperation from this sender is already being processed"
+            )
+        }
+
         // Prepare bundle
         const receivedAt = Date.now()
         const userOpInfo: UserOpInfo = {
@@ -303,15 +314,19 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
             version,
             submissionAttempts: 0
         }
-        // Only one request may send a given userOp or nonce, the bundles of the
-        // others would revert onchain.
-        const claim = await rpcHandler.mempool.store.addProcessingForSendNow({
-            entryPoint,
-            userOpInfo
-        })
-        if (!claim.valid) {
-            return reject(claim.reason)
-        }
+        // Not awaited to keep latency low. The store logs and reports its own
+        // errors, and writes are applied in order before any removeProcessing.
+        rpcHandler.mempool.store
+            .addProcessing({
+                entryPoint,
+                userOpInfos: [userOpInfo]
+            })
+            .catch((err) => {
+                rpcHandler.logger.error(
+                    { err, userOpHash },
+                    "Failed to mark userOp as processing"
+                )
+            })
 
         const sendStart = Date.now()
         const result = await rpcHandler.executorManager.sendBundleNow({

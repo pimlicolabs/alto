@@ -469,14 +469,42 @@ describe.each([
             })
 
             const errors = responses.flatMap(({ error }) => error ?? [])
-            expect(errors.map(({ message }) => message)).toEqual([
-                "Already known",
-                "Already known"
-            ])
+            expect(errors).toHaveLength(2)
+            for (const { message } of errors) {
+                expect(message).toContain("is already being processed")
+            }
             const included = responses.find(({ result }) => result)
             expect((included?.result as UserOperationReceipt).success).toEqual(
                 true
             )
+        })
+
+        test("Sends only one of several deployments of the same account", async () => {
+            const smartAccountClient = await getSmartAccountClient({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            })
+            const ops: UserOperation[] = []
+            for (const key of [1n, 2n]) {
+                const op = (await smartAccountClient.prepareUserOperation({
+                    calls: [{ to: zeroAddress, value: 0n, data: "0x" }],
+                    nonce: key << 64n
+                })) as UserOperation
+                op.signature =
+                    await smartAccountClient.account.signUserOperation(op)
+                ops.push(op)
+            }
+
+            const responses = await sendNowInParallel({
+                url: altoRpc,
+                ops,
+                entryPoint
+            })
+
+            const errors = responses.flatMap(({ error }) => error ?? [])
+            expect(errors).toHaveLength(1)
+            expect(errors[0].message).toContain("is already being processed")
         })
 
         test("Sends only one of several userOperations with the same nonce", async () => {
