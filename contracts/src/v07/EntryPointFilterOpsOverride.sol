@@ -17,7 +17,7 @@ import "account-abstraction-v7/core/UserOperationLib.sol";
 
 import "@openzeppelin-v5.0.2/contracts/utils/introspection/ERC165.sol";
 import "@openzeppelin-v5.0.2/contracts/utils/ReentrancyGuard.sol";
-import "../ExpiryOverrideHelper.sol";
+import "../FilterOpsOverrideHelper.sol";
 import "../SimulationOverrideHelper.sol";
 
 /*
@@ -526,7 +526,7 @@ contract EntryPointFilterOpsOverride07 is IEntryPoint, StakeManager, NonceManage
         }
         ValidationData memory data = _parseValidationData(validationData);
         uint256 blockTimestamp = SimulationOverrideHelper.getBlockTimestamp();
-        outOfTimeRange = ExpiryOverrideHelper.getExpiryTimestamp() > data.validUntil || blockTimestamp < data.validAfter;
+        outOfTimeRange = FilterOpsOverrideHelper.getNextBlockTimestamp() > data.validUntil || blockTimestamp < data.validAfter;
         aggregator = data.aggregator;
     }
 

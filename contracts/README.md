@@ -55,7 +55,7 @@ We need to override the EntryPoint's code when calling filterOps for these reaso
 - `block.basefee` (eth_call sets a baseFee of 0, we need a well defined baseFee for the AA21 check)
 - For 0.9 we remove the ReEntrancyGuard because the msg.sender is PimlicoSimulations and would fail the `tx.origin == msg.sender` check otherwise
 
-> All overrides are made using the `SimulationOverrideHelper.sol` and `ExpiryOverrideHelper.sol` helper contracts.
+> All overrides are made using the `SimulationOverrideHelper.sol` and `FilterOpsOverrideHelper.sol` helper contracts.
 
 ### EntryPointSimulations
 

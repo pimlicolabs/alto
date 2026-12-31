@@ -60,9 +60,9 @@ export const getFilterOpsStateOverride = ({
     const timestampValue = toHex(timestamp, { size: 32 })
 
     // validUntil is checked against this timestamp, validAfter against the current one
-    const expirySlot = keccak256(toHex("EXPIRY_TIMESTAMP"))
-    const expiryTimestamp = timestamp + Math.ceil(blockTime / 1000)
-    const expiryValue = toHex(expiryTimestamp, { size: 32 })
+    const nextBlockTimestampSlot = keccak256(toHex("NEXT_BLOCK_TIMESTAMP"))
+    const nextBlockTimestamp = timestamp + Math.ceil(blockTime / 1000)
+    const nextBlockTimestampValue = toHex(nextBlockTimestamp, { size: 32 })
 
     let code: Hex
     switch (version) {
@@ -101,8 +101,8 @@ export const getFilterOpsStateOverride = ({
                     value: timestampValue
                 },
                 {
-                    slot: expirySlot,
-                    value: expiryValue
+                    slot: nextBlockTimestampSlot,
+                    value: nextBlockTimestampValue
                 }
             ]
         }
