@@ -42,13 +42,12 @@ export const getFilterOpsStateOverride = ({
     version,
     entryPoint,
     baseFeePerGas,
-    blockTime = 0
+    blockTime
 }: {
     version: EntryPointVersion
     entryPoint: Address
     baseFeePerGas: bigint
-    // Block time in ms. When set, userOps expiring within one block fail.
-    blockTime?: number
+    blockTime: number
 }): StateOverride => {
     const senderCreatorOverride = getSenderCreatorOverride(entryPoint)
     const baseFeeSlot = keccak256(toHex("BLOCK_BASE_FEE_PER_GAS"))
