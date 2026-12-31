@@ -120,7 +120,7 @@ export const getFilterOpsResult = async ({
                 version,
                 entryPoint,
                 baseFeePerGas: networkBaseFee,
-                expiryBuffer: Math.ceil(blockTime / 1000)
+                blockTime
             }),
             // Paying an empty account costs extra new account gas that the
             // funded onchain beneficiary doesn't incur.
