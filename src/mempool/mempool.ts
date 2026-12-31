@@ -177,7 +177,7 @@ export class Mempool {
                         ...resubmittedUserOp,
                         reason: failureReason
                     }
-                    this.dropUserOps(entryPoint, [rejectedUserOp]).catch(
+                    this.markUserOpsAsRejected([rejectedUserOp]).catch(
                         (err) => {
                             this.logger.error(
                                 { err, userOpHash },
@@ -194,14 +194,20 @@ export class Mempool {
     }
 
     async dropUserOps(entryPoint: Address, rejectedUserOps: RejectedUserOp[]) {
+        // Complete processing since userOps are dropped.
+        await this.store.removeProcessing({
+            entryPoint,
+            userOpInfos: rejectedUserOps
+        })
+        await this.markUserOpsAsRejected(rejectedUserOps)
+    }
+
+    // Use instead of dropUserOps for userOps that aren't being processed, as
+    // removeProcessing would release the nonce of the userOp they conflict with.
+    private async markUserOpsAsRejected(rejectedUserOps: RejectedUserOp[]) {
         await Promise.all(
             rejectedUserOps.map(async (rejectedUserOp) => {
                 const { userOp, reason, userOpHash } = rejectedUserOp
-                // Complete processing since userOp is dropped.
-                await this.store.removeProcessing({
-                    entryPoint,
-                    userOpInfos: [rejectedUserOp]
-                })
                 this.eventManager.emitDropped(
                     userOpHash,
                     reason,
@@ -797,6 +803,55 @@ export class Mempool {
         return bundles
     }
 
+    // Pops userOps and tracks them as processing immediately to prevent loss on
+    // shutdown. Drops those that conflict with a userOp already being processed,
+    // their bundle would revert onchain.
+    private async popForProcessing(
+        entryPoint: Address,
+        count: number
+    ): Promise<UserOpInfo[]> {
+        const popped = await this.store.popOutstanding(entryPoint, count)
+        if (popped.length === 0) {
+            return []
+        }
+
+        const added = await this.store.addProcessing({
+            entryPoint,
+            userOpInfos: popped
+        })
+
+        for (const userOpInfo of popped) {
+            if (added.includes(userOpInfo)) {
+                continue
+            }
+
+            const { userOp, userOpHash } = userOpInfo
+            this.reputationManager.decreaseUserOpCount(userOp)
+
+            const conflict = await this.store.checkDuplicatesAndConflicts({
+                entryPoint,
+                userOp,
+                userOpHash
+            })
+            // The same userOp is already being sent, so it isn't rejected.
+            if (!conflict.valid && conflict.reason === "Already known") {
+                this.logger.info({ userOpHash }, "skipping duplicate userOp")
+                continue
+            }
+
+            await this.markUserOpsAsRejected([
+                {
+                    ...userOpInfo,
+                    reason: conflict.valid
+                        ? "AA25 invalid account nonce"
+                        : conflict.reason
+                }
+            ])
+        }
+
+        return added
+    }
+
     // Returns a bundle of userOperations in array format.
     async process({
         maxGasLimit,
@@ -815,19 +870,10 @@ export class Mempool {
         const batchSize = this.config.mempoolPopBatchSize
 
         // Pop batch of userOps.
-        const poppedUserOps = await this.store.popOutstanding(
-            entryPoint,
-            batchSize
-        )
+        const poppedUserOps = await this.popForProcessing(entryPoint, batchSize)
         if (poppedUserOps.length === 0) {
             return []
         }
-
-        // Track popped userOps as processing immediately to prevent loss on shutdown
-        await this.store.addProcessing({
-            entryPoint,
-            userOpInfos: poppedUserOps
-        })
 
         // Keep track of unused ops from the batch
         const unusedUserOps = [...poppedUserOps]
@@ -965,15 +1011,10 @@ export class Mempool {
 
                 // Try to fetch more userOps if we've exhausted this batch.
                 if (unusedUserOps.length === 0) {
-                    const morePoppedOps = await this.store.popOutstanding(
+                    const morePoppedOps = await this.popForProcessing(
                         entryPoint,
                         batchSize
                     )
-                    // Track newly popped userOps as processing immediately
-                    await this.store.addProcessing({
-                        entryPoint,
-                        userOpInfos: morePoppedOps
-                    })
                     unusedUserOps.push(...morePoppedOps)
                 }
             }

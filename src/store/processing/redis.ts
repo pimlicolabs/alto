@@ -53,62 +53,61 @@ export class RedisProcessingStore implements ProcessingStore {
         this.processingEip7702AuthSet = `${redisPrefix}:eip7702Auth`
     }
 
-    async addProcessing(userOpInfos: UserOpInfo[]): Promise<void> {
-        if (userOpInfos.length === 0) return
+    async addProcessing(userOpInfos: UserOpInfo[]): Promise<UserOpInfo[]> {
+        const added = (
+            await Promise.all(
+                userOpInfos.map(async (userOpInfo) =>
+                    (await this.tryAdd(userOpInfo)) ? [userOpInfo] : []
+                )
+            )
+        ).flat()
 
         // Store locally for this instance's shutdown recovery
-        await this.localStore.addProcessing(userOpInfos)
+        await this.localStore.addProcessing(added)
 
-        // Store in Redis for cross-instance conflict detection
-        const multi = this.redis.multi()
-
-        for (const userOpInfo of userOpInfos) {
-            const { userOpHash, userOp } = userOpInfo
-            const isDeploymentOp = isDeployment(userOp)
-            const senderNonceId = this.encodeSenderNonceId(
-                userOp.sender,
-                userOp.nonce
-            )
-
-            multi.sadd(this.processingUserOpsSet, userOpHash)
-            multi.sadd(this.processingSenderNonceSet, senderNonceId)
-
-            if (isDeploymentOp) {
-                multi.sadd(this.processingDeploymentSet, userOp.sender)
-            }
-
-            if (userOp.eip7702Auth) {
-                multi.sadd(this.processingEip7702AuthSet, userOp.sender)
-            }
-        }
-
-        await multi.exec()
+        return added
     }
 
-    // SADD returns 0 if the member is already in the set, so only one caller
-    // gets the claim.
-    async claimForSendNow(userOp: UserOperation): Promise<boolean> {
+    // SADD returns 0 if the member is already in the set, so of several
+    // instances adding the same nonce only one gets a 1.
+    private async tryAdd({ userOpHash, userOp }: UserOpInfo): Promise<boolean> {
         const { sender, nonce } = userOp
-        const senderNonceId = this.encodeSenderNonceId(sender, nonce)
 
-        if (
-            (await this.redis.sadd(
+        // Only one userOp at a time may hold these.
+        const exclusive = [
+            [
                 this.processingSenderNonceSet,
-                senderNonceId
-            )) === 0
-        ) {
-            return false
+                this.encodeSenderNonceId(sender, nonce)
+            ]
+        ]
+        if (isDeployment(userOp)) {
+            exclusive.push([this.processingDeploymentSet, sender])
         }
 
-        if (
-            isDeployment(userOp) &&
-            (await this.redis.sadd(this.processingDeploymentSet, sender)) === 0
-        ) {
-            await this.redis.srem(this.processingSenderNonceSet, senderNonceId)
-            return false
+        const shared = [[this.processingUserOpsSet, userOpHash]]
+        if (userOp.eip7702Auth) {
+            shared.push([this.processingEip7702AuthSet, sender])
         }
 
-        return true
+        const entries = [...exclusive, ...shared]
+        const multi = this.redis.multi()
+        for (const [key, member] of entries) {
+            multi.sadd(key, member)
+        }
+        const results = (await multi.exec()) ?? []
+        const isNew = entries.map((_, i) => results[i]?.[1] !== 0)
+
+        if (exclusive.every((_, i) => isNew[i])) {
+            return true
+        }
+
+        // Undo only what this userOp added, the rest belongs to the other one.
+        const undo = this.redis.multi()
+        for (const [key, member] of entries.filter((_, i) => isNew[i])) {
+            undo.srem(key, member)
+        }
+        await undo.exec()
+        return false
     }
 
     async removeProcessing(userOpInfos: UserOpInfo[]): Promise<void> {

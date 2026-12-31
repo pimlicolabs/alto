@@ -167,20 +167,12 @@ export const createMempoolStore = ({
         }: EntryPointUserOpInfosParam) => {
             try {
                 const { processing } = getStoreHandlers(entryPoint)
-                await processing.addProcessing(userOpInfos)
+                return await processing.addProcessing(userOpInfos)
             } catch (err) {
                 logger.error({ err }, "Failed to track active userOps")
                 sentry.captureException(err)
-            }
-        },
-        claimForSendNow: async ({ entryPoint, userOp }) => {
-            try {
-                const { processing } = getStoreHandlers(entryPoint)
-                return await processing.claimForSendNow(userOp)
-            } catch (err) {
-                logger.error({ err }, "Failed to claim userOp, sending anyway")
-                sentry.captureException(err)
-                return true
+                // Send them anyway, inclusion matters more than a duplicate.
+                return userOpInfos
             }
         },
         removeProcessing: async ({

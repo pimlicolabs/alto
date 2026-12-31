@@ -47,13 +47,9 @@ export type MempoolStore = {
     dumpOutstanding: (entryPoint: Address) => Promise<UserOpInfo[]>
 
     // Conflict tracking (replaces processing/submitted pools).
-    addProcessing: (args: EntryPointUserOpInfosParam) => Promise<void>
-    // Lets only one pimlico_sendUserOperationNow request send a given nonce or
-    // deployment. Released by removeProcessing.
-    claimForSendNow: (args: {
-        entryPoint: Address
-        userOp: UserOperation
-    }) => Promise<boolean>
+    // Returns the userOps that were added, only those may be sent. The others
+    // conflict with a userOp that is already being processed.
+    addProcessing: (args: EntryPointUserOpInfosParam) => Promise<UserOpInfo[]>
     removeProcessing: (args: EntryPointUserOpInfosParam) => Promise<void>
 
     // Methods for userOp validation before adding to mempool.
