@@ -39,7 +39,7 @@ import {
     sign
 } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { beforeEach, describe, expect, inject, test, vi } from "vitest"
+import { beforeEach, describe, expect, inject, test } from "vitest"
 import { ERC7769Errors } from "../src/errors.js"
 import { deployPaymaster, encodePaymasterData } from "../src/testPaymaster.js"
 import {
@@ -817,21 +817,20 @@ describe.each([
             })
 
             for (let i = 0; i < 2; i++) {
-                // The mempool rejects a second authorization until it has
-                // processed the first userOperation's receipt.
-                const hash = await vi.waitFor(
-                    () =>
-                        client.sendUserOperation({
-                            calls: [{ to: zeroAddress, data: "0x", value: 0n }],
-                            authorization
-                        }),
-                    { timeout: 5_000, interval: 200 }
-                )
+                const hash = await client.sendUserOperation({
+                    calls: [{ to: zeroAddress, data: "0x", value: 0n }],
+                    authorization
+                })
                 const receipt = await client.waitForUserOperationReceipt({
                     hash
                 })
 
                 expect(receipt.success).toBe(true)
+                // The second bundle doesn't need the authorization.
+                const { type } = await publicClient.getTransaction({
+                    hash: receipt.receipt.transactionHash
+                })
+                expect(type).toEqual(i === 0 ? "eip7702" : "eip1559")
                 expect(
                     await publicClient.getTransactionCount({
                         address: owner.address

@@ -598,7 +598,13 @@ describe.each([
                 )
 
                 expect(error).toBeUndefined()
-                expect((result as UserOperationReceipt).success).toEqual(true)
+                const { success, receipt } = result as UserOperationReceipt
+                expect(success).toEqual(true)
+                // The bundle doesn't need the authorization.
+                const { type } = await getPublicClient(anvilRpc).getTransaction(
+                    { hash: receipt.transactionHash }
+                )
+                expect(type).toEqual("eip1559")
             })
 
             test("Rejects it if the sender is delegated to another address", async () => {

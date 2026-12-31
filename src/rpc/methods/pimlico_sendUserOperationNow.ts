@@ -20,6 +20,7 @@ import {
     type TransactionReceipt,
     TransactionReceiptNotFoundError
 } from "viem"
+import { dropRedundantEip7702Auth } from "../../utils/eip7702"
 import { createMethodHandler } from "../createMethodHandler"
 import type { RpcHandler } from "../rpcHandler"
 import { getBoostedUserOpError } from "./boost_sendUserOperation"
@@ -261,22 +262,29 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
             chainId: rpcHandler.config.chainId
         })
 
-        const [submissionError, [isChainRulesValid, chainRulesError]] =
-            await Promise.all([
-                validateSubmission({
-                    rpcHandler,
-                    userOp,
-                    entryPoint,
-                    apiVersion,
-                    isBoosted
-                }),
-                validateChainRules({
-                    rpcHandler,
-                    userOp,
-                    entryPoint,
-                    config: rpcHandler.config
-                })
-            ])
+        const [
+            submissionError,
+            [isChainRulesValid, chainRulesError],
+            userOpToSend
+        ] = await Promise.all([
+            validateSubmission({
+                rpcHandler,
+                userOp,
+                entryPoint,
+                apiVersion,
+                isBoosted
+            }),
+            validateChainRules({
+                rpcHandler,
+                userOp,
+                entryPoint,
+                config: rpcHandler.config
+            }),
+            dropRedundantEip7702Auth({
+                publicClient: rpcHandler.config.publicClient,
+                userOp
+            })
+        ])
         if (submissionError) {
             return reject(submissionError.message, submissionError.code)
         }
@@ -287,7 +295,7 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
         // Prepare bundle
         const receivedAt = Date.now()
         const userOpInfo: UserOpInfo = {
-            userOp,
+            userOp: userOpToSend,
             userOpHash,
             receivedAt,
             addedToMempool: receivedAt, // deprecated alias, see withReceivedAt

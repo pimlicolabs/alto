@@ -14,6 +14,7 @@ import { getAAError, scaleBigIntByPercent } from "@alto/utils"
 import { type Hex, slice } from "viem"
 import type { AltoConfig } from "../../createConfig"
 import { getFilterOpsResult } from "../../executor/filterOpsAndEstimateGas"
+import { dropRedundantEip7702Auth } from "../../utils/eip7702"
 import {
     getNonceKeyAndSequence,
     getUserOpHash,
@@ -392,7 +393,8 @@ export async function addToMempoolIfValid({
         { queuedUserOps, validationResult },
         currentNonceSeq,
         submissionError,
-        [isChainRulesValid, chainRulesError]
+        [isChainRulesValid, chainRulesError],
+        userOpToSend
     ] = await Promise.all([
         getUserOpValidationResult({ rpcHandler, userOp, entryPoint }),
         rpcHandler.getNonceSeq({ userOp, entryPoint }),
@@ -408,8 +410,13 @@ export async function addToMempoolIfValid({
             userOp,
             entryPoint,
             config: rpcHandler.config
+        }),
+        dropRedundantEip7702Auth({
+            publicClient: rpcHandler.config.publicClient,
+            userOp
         })
     ])
+    userOpInfo.userOp = userOpToSend
 
     if (submissionError) {
         rpcHandler.eventManager.emitFailedValidation(

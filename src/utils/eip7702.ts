@@ -38,6 +38,30 @@ export const isDelegatedTo = async ({
     return code?.toLowerCase() === concat(["0xef0100", delegate]).toLowerCase()
 }
 
+// Removes the authorization if the sender is already delegated to the same
+// address. It has no effect then, and some nodes reject a transaction whose
+// authorization is also in another pending one.
+// The userOpHash must be computed before, as from EntryPoint v0.8 it includes
+// the delegate.
+export const dropRedundantEip7702Auth = async ({
+    publicClient,
+    userOp
+}: {
+    publicClient: PublicClient
+    userOp: UserOperation
+}): Promise<UserOperation> => {
+    if (!userOp.eip7702Auth) {
+        return userOp
+    }
+
+    const isRedundant = await isDelegatedTo({
+        publicClient,
+        account: userOp.sender,
+        delegate: getEip7702AuthAddress(userOp.eip7702Auth)
+    })
+    return isRedundant ? { ...userOp, eip7702Auth: undefined } : userOp
+}
+
 export const getEip7702DelegationOverrides = (
     userOps: UserOperation[]
 ): StateOverride | undefined => {
