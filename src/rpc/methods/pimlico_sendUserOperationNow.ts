@@ -303,23 +303,18 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
             version,
             submissionAttempts: 0
         }
-        // Not awaited to keep latency low. The store logs and reports its own
-        // errors, and writes are applied in order before any removeProcessing.
-        rpcHandler.mempool.store
-            .addProcessing({
-                entryPoint,
-                userOpInfos: [userOpInfo]
-            })
-            .catch((err) => {
-                rpcHandler.logger.error(
-                    { err, userOpHash },
-                    "Failed to mark userOp as processing"
-                )
-            })
+        // Only one request may send a given userOp or nonce, the bundles of the
+        // others would revert onchain. Runs alongside the simulation to keep
+        // latency low, sendBundleNow awaits it before sending.
+        const claim = rpcHandler.mempool.store.tryAddProcessing({
+            entryPoint,
+            userOpInfo
+        })
 
         const sendStart = Date.now()
         const result = await rpcHandler.executorManager.sendBundleNow({
             userOpBundle: bundle,
+            claim,
             walletTimeoutMs: Math.max(
                 0,
                 Math.min(
@@ -336,11 +331,19 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
 
         // No executor freed up in time.
         if (result && !result.success && result.status === "no_executor") {
+            const claimResult = await claim
+            if (!claimResult.valid) {
+                return reject(claimResult.reason)
+            }
             await rpcHandler.mempool.store.removeProcessing({
                 entryPoint,
                 userOpInfos: [userOpInfo]
             })
             return await addToMempool("no free executor")
+        }
+
+        if (result && !result.success && result.status === "conflict") {
+            return reject(result.reason)
         }
 
         // Failures on our side are server errors: the RPC server reports

@@ -5,7 +5,34 @@ import type { Address, Hex } from "viem"
 import type { AltoConfig } from "../../createConfig"
 import type { ConflictType } from "../types"
 import { InMemoryProcessingStore } from "./memory"
-import type { ProcessingStore } from "./types"
+import type { ProcessingConflict, ProcessingStore } from "./types"
+
+// The claim runs alongside the bundle simulation. Past this the userOp is sent
+// without it, so that a slow Redis can't delay inclusion.
+const CLAIM_TIMEOUT_MS = 50
+
+// KEYS: userOps, senderNonce, deployment, eip7702Auth
+// ARGV: userOpHash, senderNonceId, sender, isDeployment, hasEip7702Auth
+const TRY_ADD_PROCESSING_SCRIPT = `
+if redis.call("SISMEMBER", KEYS[1], ARGV[1]) == 1 then
+    return "already_known"
+end
+if ARGV[4] == "1" and redis.call("SISMEMBER", KEYS[3], ARGV[3]) == 1 then
+    return "conflicting_deployment"
+end
+if redis.call("SISMEMBER", KEYS[2], ARGV[2]) == 1 then
+    return "conflicting_nonce"
+end
+redis.call("SADD", KEYS[1], ARGV[1])
+redis.call("SADD", KEYS[2], ARGV[2])
+if ARGV[4] == "1" then
+    redis.call("SADD", KEYS[3], ARGV[3])
+end
+if ARGV[5] == "1" then
+    redis.call("SADD", KEYS[4], ARGV[3])
+end
+return false
+`
 
 // Hybrid Redis + In-Memory Processing Store
 //
@@ -83,6 +110,49 @@ export class RedisProcessingStore implements ProcessingStore {
         }
 
         await multi.exec()
+    }
+
+    // Throws if Redis fails or is too slow. The userOp is then only marked
+    // locally, which still catches conflicts within this instance.
+    async tryAddProcessing(
+        userOpInfo: UserOpInfo
+    ): Promise<ProcessingConflict | undefined> {
+        const localConflict = await this.localStore.tryAddProcessing(userOpInfo)
+        if (localConflict) {
+            return localConflict
+        }
+
+        const { userOpHash, userOp } = userOpInfo
+        const claim = this.redis.eval(
+            TRY_ADD_PROCESSING_SCRIPT,
+            4, // number of keys
+            this.processingUserOpsSet,
+            this.processingSenderNonceSet,
+            this.processingDeploymentSet,
+            this.processingEip7702AuthSet,
+            userOpHash,
+            this.encodeSenderNonceId(userOp.sender, userOp.nonce),
+            userOp.sender,
+            isDeployment(userOp) ? "1" : "0",
+            userOp.eip7702Auth ? "1" : "0"
+        ) as Promise<ProcessingConflict | null>
+
+        let timer: ReturnType<typeof setTimeout> | undefined
+        const timeout = new Promise<never>((_, reject) => {
+            timer = setTimeout(
+                () => reject(new Error("timed out claiming the userOp")),
+                CLAIM_TIMEOUT_MS
+            )
+        })
+
+        const conflict = await Promise.race([claim, timeout]).finally(() =>
+            clearTimeout(timer)
+        )
+        if (conflict) {
+            await this.localStore.removeProcessing([userOpInfo])
+            return conflict
+        }
+        return undefined
     }
 
     async removeProcessing(userOpInfos: UserOpInfo[]): Promise<void> {

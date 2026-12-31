@@ -48,6 +48,12 @@ export type MempoolStore = {
 
     // Conflict tracking (replaces processing/submitted pools).
     addProcessing: (args: EntryPointUserOpInfosParam) => Promise<void>
+    // Atomic checkDuplicatesAndConflicts + addProcessing, for userOps that skip
+    // the outstanding pool. If invalid, the userOp isn't marked as processing
+    // and must not be passed to removeProcessing.
+    tryAddProcessing: (
+        args: EntryPointUserOpInfoParam
+    ) => Promise<ValidationResult>
     removeProcessing: (args: EntryPointUserOpInfosParam) => Promise<void>
 
     // Methods for userOp validation before adding to mempool.

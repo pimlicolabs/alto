@@ -321,6 +321,25 @@ const rawRpc = async ({
     }
 }
 
+const sendNowInParallel = async ({
+    url,
+    ops,
+    entryPoint
+}: {
+    url: string
+    ops: UserOperation[]
+    entryPoint: Address
+}) =>
+    await Promise.all(
+        ops.map((op) =>
+            rawRpc({
+                url,
+                method: "pimlico_sendUserOperationNow",
+                params: [deepHexlify(op), entryPoint]
+            })
+        )
+    )
+
 const prepareSignedUserOp = async ({
     entryPointVersion,
     anvilRpc,
@@ -434,6 +453,77 @@ describe.each([
             expect(receipt.success).toEqual(true)
             // The bundler paid the gas.
             expect(BigInt(receipt.actualGasCost)).toEqual(0n)
+        })
+
+        test("Sends only one of several identical userOperations", async () => {
+            const op = await prepareSignedUserOp({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            })
+
+            const responses = await sendNowInParallel({
+                url: altoRpc,
+                ops: [op, op, op],
+                entryPoint
+            })
+
+            const errors = responses.flatMap(({ error }) => error ?? [])
+            expect(errors.map(({ message }) => message)).toEqual([
+                "Already known",
+                "Already known"
+            ])
+            const included = responses.find(({ result }) => result)
+            expect((included?.result as UserOperationReceipt).success).toEqual(
+                true
+            )
+        })
+
+        test("Sends only one of several userOperations with the same nonce", async () => {
+            const smartAccountClient = await getSmartAccountClient({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            })
+            // Deploy the account, so the userOperations only share a nonce.
+            const deployment = (await smartAccountClient.prepareUserOperation({
+                calls: [{ to: zeroAddress, value: 0n, data: "0x" }]
+            })) as UserOperation
+            deployment.signature =
+                await smartAccountClient.account.signUserOperation(deployment)
+            const { error } = await rawRpc({
+                url: altoRpc,
+                method: "pimlico_sendUserOperationNow",
+                params: [deepHexlify(deployment), entryPoint]
+            })
+            expect(error).toBeUndefined()
+
+            // The account picks a random nonce key unless given a nonce.
+            const nonce = await smartAccountClient.account.getNonce()
+            const ops: UserOperation[] = []
+            for (const value of [1n, 2n]) {
+                const op = (await smartAccountClient.prepareUserOperation({
+                    calls: [{ to: zeroAddress, value, data: "0x" }],
+                    nonce
+                })) as UserOperation
+                op.signature =
+                    await smartAccountClient.account.signUserOperation(op)
+                ops.push(op)
+            }
+
+            const responses = await sendNowInParallel({
+                url: altoRpc,
+                ops,
+                entryPoint
+            })
+
+            const errors = responses.flatMap(({ error }) => error ?? [])
+            expect(errors).toHaveLength(1)
+            expect(errors[0].message).toContain("is already being processed")
+            const included = responses.find(({ result }) => result)
+            expect((included?.result as UserOperationReceipt).success).toEqual(
+                true
+            )
         })
 
         test("Rejects a boosted userOperation with a paymaster", async () => {

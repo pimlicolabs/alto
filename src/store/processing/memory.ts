@@ -2,7 +2,7 @@ import type { UserOpInfo, UserOperation } from "@alto/types"
 import { isDeployment } from "@alto/utils"
 import type { Address, Hex } from "viem"
 import type { ConflictType } from "../types"
-import type { ProcessingStore } from "./types"
+import type { ProcessingConflict, ProcessingStore } from "./types"
 
 export class InMemoryProcessingStore implements ProcessingStore {
     // Use Sets for boolean membership tracking (matching Redis store)
@@ -44,6 +44,35 @@ export class InMemoryProcessingStore implements ProcessingStore {
         }
     }
 
+    async tryAddProcessing(
+        userOpInfo: UserOpInfo
+    ): Promise<ProcessingConflict | undefined> {
+        const { userOpHash, userOp } = userOpInfo
+
+        // No awaits between the checks and the add, so this is atomic.
+        if (this.processingUserOpsSet.has(userOpHash)) {
+            return "already_known"
+        }
+
+        if (
+            isDeployment(userOp) &&
+            this.processingDeploymentSet.has(userOp.sender)
+        ) {
+            return "conflicting_deployment"
+        }
+
+        const senderNonceId = this.encodeSenderNonceId(
+            userOp.sender,
+            userOp.nonce
+        )
+        if (this.processingSenderNonceSet.has(senderNonceId)) {
+            return "conflicting_nonce"
+        }
+
+        await this.addProcessing([userOpInfo])
+        return undefined
+    }
+
     async removeProcessing(userOpInfos: UserOpInfo[]): Promise<void> {
         if (userOpInfos.length === 0) return
 
@@ -57,7 +86,10 @@ export class InMemoryProcessingStore implements ProcessingStore {
             // Remove from all sets
             this.processingUserOpsSet.delete(userOpHash)
             this.processingSenderNonceSet.delete(senderNonceId)
-            this.processingDeploymentSet.delete(userOp.sender)
+
+            if (isDeployment(userOp)) {
+                this.processingDeploymentSet.delete(userOp.sender)
+            }
 
             if (userOp.eip7702Auth) {
                 this.processingEip7702AuthSet.delete(userOp.sender)
