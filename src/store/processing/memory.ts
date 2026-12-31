@@ -18,7 +18,9 @@ export class InMemoryProcessingStore implements ProcessingStore {
         return `${sender}:${nonce}`
     }
 
-    async addProcessing(userOpInfos: UserOpInfo[]): Promise<void> {
+    async addProcessing(userOpInfos: UserOpInfo[]): Promise<UserOpInfo[]> {
+        const added: UserOpInfo[] = []
+
         for (const userOpInfo of userOpInfos) {
             const { userOpHash, userOp } = userOpInfo
             const isDeploymentOp = isDeployment(userOp)
@@ -26,6 +28,14 @@ export class InMemoryProcessingStore implements ProcessingStore {
                 userOp.sender,
                 userOp.nonce
             )
+
+            if (
+                this.processingSenderNonceSet.has(senderNonceId) ||
+                (isDeploymentOp &&
+                    this.processingDeploymentSet.has(userOp.sender))
+            ) {
+                continue
+            }
 
             // Add to processing sets
             this.processingUserOpsSet.add(userOpHash)
@@ -41,7 +51,10 @@ export class InMemoryProcessingStore implements ProcessingStore {
 
             // Store full UserOpInfo for shutdown recovery
             this.processingUserOps.set(userOpHash, userOpInfo)
+            added.push(userOpInfo)
         }
+
+        return added
     }
 
     async removeProcessing(userOpInfos: UserOpInfo[]): Promise<void> {
@@ -57,7 +70,10 @@ export class InMemoryProcessingStore implements ProcessingStore {
             // Remove from all sets
             this.processingUserOpsSet.delete(userOpHash)
             this.processingSenderNonceSet.delete(senderNonceId)
-            this.processingDeploymentSet.delete(userOp.sender)
+
+            if (isDeployment(userOp)) {
+                this.processingDeploymentSet.delete(userOp.sender)
+            }
 
             if (userOp.eip7702Auth) {
                 this.processingEip7702AuthSet.delete(userOp.sender)

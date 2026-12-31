@@ -43,7 +43,8 @@ import {
     clearBundlerState,
     getPublicClient,
     getSimple7702AccountImplementationAddress,
-    getSmartAccountClient
+    getSmartAccountClient,
+    sendBundleNow
 } from "../src/utils/index.js"
 
 const PROXIED_ALTO_INSTANT_TIMEOUT_MS = 3_000
@@ -321,6 +322,25 @@ const rawRpc = async ({
     }
 }
 
+const sendNowInParallel = async ({
+    url,
+    ops,
+    entryPoint
+}: {
+    url: string
+    ops: UserOperation[]
+    entryPoint: Address
+}) =>
+    await Promise.all(
+        ops.map((op) =>
+            rawRpc({
+                url,
+                method: "pimlico_sendUserOperationNow",
+                params: [deepHexlify(op), entryPoint]
+            })
+        )
+    )
+
 const prepareSignedUserOp = async ({
     entryPointVersion,
     anvilRpc,
@@ -434,6 +454,139 @@ describe.each([
             expect(receipt.success).toEqual(true)
             // The bundler paid the gas.
             expect(BigInt(receipt.actualGasCost)).toEqual(0n)
+        })
+
+        test("Rejects a userOperation that is already in the mempool", async () => {
+            const op = await prepareSignedUserOp({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            })
+            const { result: userOpHash } = await rawRpc({
+                url: altoRpc,
+                method: "eth_sendUserOperation",
+                params: [deepHexlify(op), entryPoint]
+            })
+
+            const { error } = await rawRpc({
+                url: altoRpc,
+                method: "pimlico_sendUserOperationNow",
+                params: [deepHexlify(op), entryPoint]
+            })
+            expect(error?.message).toEqual("Already known")
+
+            // The mempool still sends it.
+            await sendBundleNow({ altoRpc })
+            const { receipt } = await getSmartAccountClient({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            }).then((client) =>
+                client.waitForUserOperationReceipt({ hash: userOpHash as Hex })
+            )
+            expect(receipt.status).toEqual("success")
+        })
+
+        test("Sends only one of several identical userOperations", async () => {
+            const op = await prepareSignedUserOp({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            })
+
+            const responses = await sendNowInParallel({
+                url: altoRpc,
+                ops: [op, op, op],
+                entryPoint
+            })
+
+            const errors = responses.flatMap(({ error }) => error ?? [])
+            expect(errors).toHaveLength(2)
+            for (const { message } of errors) {
+                // Depends on which of the two checks catches it.
+                expect(message).toMatch(
+                    /Already known|is already being processed/
+                )
+            }
+            const included = responses.find(({ result }) => result)
+            expect((included?.result as UserOperationReceipt).success).toEqual(
+                true
+            )
+        })
+
+        test("Sends only one of several deployments of the same account", async () => {
+            const smartAccountClient = await getSmartAccountClient({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            })
+            const ops: UserOperation[] = []
+            for (const key of [1n, 2n]) {
+                const op = (await smartAccountClient.prepareUserOperation({
+                    calls: [{ to: zeroAddress, value: 0n, data: "0x" }],
+                    nonce: key << 64n
+                })) as UserOperation
+                op.signature =
+                    await smartAccountClient.account.signUserOperation(op)
+                ops.push(op)
+            }
+
+            const responses = await sendNowInParallel({
+                url: altoRpc,
+                ops,
+                entryPoint
+            })
+
+            const errors = responses.flatMap(({ error }) => error ?? [])
+            expect(errors).toHaveLength(1)
+            expect(errors[0].message).toContain("is already being processed")
+        })
+
+        test("Sends only one of several userOperations with the same nonce", async () => {
+            const smartAccountClient = await getSmartAccountClient({
+                entryPointVersion,
+                anvilRpc,
+                altoRpc
+            })
+            // Deploy the account, so the userOperations only share a nonce.
+            const deployment = (await smartAccountClient.prepareUserOperation({
+                calls: [{ to: zeroAddress, value: 0n, data: "0x" }]
+            })) as UserOperation
+            deployment.signature =
+                await smartAccountClient.account.signUserOperation(deployment)
+            const { error } = await rawRpc({
+                url: altoRpc,
+                method: "pimlico_sendUserOperationNow",
+                params: [deepHexlify(deployment), entryPoint]
+            })
+            expect(error).toBeUndefined()
+
+            // The account picks a random nonce key unless given a nonce.
+            const nonce = await smartAccountClient.account.getNonce()
+            const ops: UserOperation[] = []
+            for (const value of [1n, 2n]) {
+                const op = (await smartAccountClient.prepareUserOperation({
+                    calls: [{ to: zeroAddress, value, data: "0x" }],
+                    nonce
+                })) as UserOperation
+                op.signature =
+                    await smartAccountClient.account.signUserOperation(op)
+                ops.push(op)
+            }
+
+            const responses = await sendNowInParallel({
+                url: altoRpc,
+                ops,
+                entryPoint
+            })
+
+            const errors = responses.flatMap(({ error }) => error ?? [])
+            expect(errors).toHaveLength(1)
+            expect(errors[0].message).toContain("is already being processed")
+            const included = responses.find(({ result }) => result)
+            expect((included?.result as UserOperationReceipt).success).toEqual(
+                true
+            )
         })
 
         test("Rejects a boosted userOperation with a paymaster", async () => {

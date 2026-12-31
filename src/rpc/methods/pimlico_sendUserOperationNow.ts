@@ -261,27 +261,41 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
             chainId: rpcHandler.config.chainId
         })
 
-        const [submissionError, [isChainRulesValid, chainRulesError]] =
-            await Promise.all([
-                validateSubmission({
-                    rpcHandler,
-                    userOp,
-                    entryPoint,
-                    apiVersion,
-                    isBoosted
-                }),
-                validateChainRules({
-                    rpcHandler,
-                    userOp,
-                    entryPoint,
-                    config: rpcHandler.config
-                })
-            ])
+        const [
+            submissionError,
+            [isChainRulesValid, chainRulesError],
+            knownCheck
+        ] = await Promise.all([
+            validateSubmission({
+                rpcHandler,
+                userOp,
+                entryPoint,
+                apiVersion,
+                isBoosted
+            }),
+            validateChainRules({
+                rpcHandler,
+                userOp,
+                entryPoint,
+                config: rpcHandler.config
+            }),
+            // The checks mempool.add runs for eth_sendUserOperation. Skips
+            // the 7702 one, as a new account can send several userOperations
+            // with the same authorization.
+            rpcHandler.mempool.store.checkDuplicatesAndConflicts({
+                entryPoint,
+                userOp: { ...userOp, eip7702Auth: undefined },
+                userOpHash
+            })
+        ])
         if (submissionError) {
             return reject(submissionError.message, submissionError.code)
         }
         if (!isChainRulesValid) {
             return reject(chainRulesError)
+        }
+        if (!knownCheck.valid) {
+            return reject(knownCheck.reason)
         }
 
         // Prepare bundle
@@ -303,19 +317,16 @@ export const pimlicoSendUserOperationNowHandler = createMethodHandler({
             version,
             submissionAttempts: 0
         }
-        // Not awaited to keep latency low. The store logs and reports its own
-        // errors, and writes are applied in order before any removeProcessing.
-        rpcHandler.mempool.store
-            .addProcessing({
-                entryPoint,
-                userOpInfos: [userOpInfo]
-            })
-            .catch((err) => {
-                rpcHandler.logger.error(
-                    { err, userOpHash },
-                    "Failed to mark userOp as processing"
-                )
-            })
+        // Parallel requests can all pass the check above, only one is added.
+        const added = await rpcHandler.mempool.store.addProcessing({
+            entryPoint,
+            userOpInfos: [userOpInfo]
+        })
+        if (added.length === 0) {
+            return reject(
+                "A conflicting userOperation from this sender is already being processed"
+            )
+        }
 
         const sendStart = Date.now()
         const result = await rpcHandler.executorManager.sendBundleNow({
