@@ -18,7 +18,9 @@ jobs:
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          version: nightly
+          # Pinned to the same nightly as e2e.yaml: newer versions no longer
+          # resolve the @openzeppelin/contracts/ alias from our dependencies.
+          version: nightly-f14e39d2a14d2ba9e9132b0aa7e10a3932a054fc
 
       - name: Run Forge build
         run: |

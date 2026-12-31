@@ -356,7 +356,8 @@ export class UnsafeValidator implements InterfaceValidator {
 
         if (
             this.config.expirationCheck &&
-            validationResult.returnInfo.validUntil < now + 5
+            validationResult.returnInfo.validUntil <
+                now + this.getExpiryBuffer()
         ) {
             throw new RpcError("expires too soon", ERC7769Errors.ExpiresShortly)
         }
@@ -370,6 +371,13 @@ export class UnsafeValidator implements InterfaceValidator {
         }
 
         return validationResult
+    }
+
+    // Minimum seconds a userOp must remain valid for. Two blocks, so that it
+    // outlives the one block buffer applied when bundling. At least 5s, as
+    // blockTime can be the flashblock interval, shorter than the real block time.
+    getExpiryBuffer(): number {
+        return Math.max(5, Math.ceil((2 * this.config.blockTime) / 1000))
     }
 
     parseValidationData(validationData: bigint): {
@@ -537,7 +545,7 @@ export class UnsafeValidator implements InterfaceValidator {
         if (
             this.config.expirationCheck &&
             (res.returnInfo.validUntil == null ||
-                res.returnInfo.validUntil < now + 5)
+                res.returnInfo.validUntil < now + this.getExpiryBuffer())
         ) {
             throw new RpcError(
                 `UserOperation expires too soon, validUntil=${res.returnInfo.validUntil}, now=${now}`,

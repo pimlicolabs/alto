@@ -65,7 +65,8 @@ export const pimlicoSimulateAssetChangeHandler = createMethodHandler({
             stateOverride = getFilterOpsStateOverride({
                 version: "0.6",
                 entryPoint,
-                baseFeePerGas: await rpcHandler.gasPriceManager.getBaseFee()
+                baseFeePerGas: await rpcHandler.gasPriceManager.getBaseFee(),
+                blockTime: rpcHandler.config.blockTime
             })
         } else if (is07 || is08) {
             stateOverride = await prepareSimulationOverrides07({
