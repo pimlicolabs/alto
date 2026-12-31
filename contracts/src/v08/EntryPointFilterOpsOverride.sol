@@ -20,7 +20,6 @@ import "@openzeppelin-v5.1.0/contracts/utils/ReentrancyGuardTransient.sol";
 import "@openzeppelin-v5.1.0/contracts/utils/introspection/ERC165.sol";
 import "@openzeppelin-v5.1.0/contracts/utils/cryptography/EIP712.sol";
 
-import "../FilterOpsOverrideHelper.sol";
 import "../SimulationOverrideHelper.sol";
 import "./IEntryPointFilterOpsOverride.sol";
 
@@ -702,7 +701,7 @@ contract EntryPointFilterOpsOverride08 is
         }
         ValidationData memory data = _parseValidationData(validationData);
         uint256 blockTimestamp = SimulationOverrideHelper.getBlockTimestamp();
-        outOfTimeRange = FilterOpsOverrideHelper.getNextBlockTimestamp() > data.validUntil || blockTimestamp <= data.validAfter;
+        outOfTimeRange = blockTimestamp > data.validUntil || blockTimestamp <= data.validAfter;
         aggregator = data.aggregator;
     }
 

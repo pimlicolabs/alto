@@ -53,15 +53,12 @@ export const getFilterOpsStateOverride = ({
     const baseFeeSlot = keccak256(toHex("BLOCK_BASE_FEE_PER_GAS"))
     const baseFeeValue = toHex(baseFeePerGas, { size: 32 })
 
-    // Get current timestamp in seconds (block.timestamp is in seconds)
+    // Simulate at the next block's timestamp (in seconds), so that userOps
+    // expiring before the bundle can land are rejected.
     const timestampSlot = keccak256(toHex("BLOCK_TIMESTAMP"))
-    const timestamp = Math.floor(Date.now() / 1000)
-    const timestampValue = toHex(timestamp, { size: 32 })
-
-    // validUntil is checked against this timestamp, validAfter against the current one
-    const nextBlockTimestampSlot = keccak256(toHex("NEXT_BLOCK_TIMESTAMP"))
-    const nextBlockTimestamp = timestamp + Math.ceil(blockTime / 1000)
-    const nextBlockTimestampValue = toHex(nextBlockTimestamp, { size: 32 })
+    const nextBlockTimestamp =
+        Math.floor(Date.now() / 1000) + Math.ceil(blockTime / 1000)
+    const timestampValue = toHex(nextBlockTimestamp, { size: 32 })
 
     let code: Hex
     switch (version) {
@@ -98,10 +95,6 @@ export const getFilterOpsStateOverride = ({
                 {
                     slot: timestampSlot,
                     value: timestampValue
-                },
-                {
-                    slot: nextBlockTimestampSlot,
-                    value: nextBlockTimestampValue
                 }
             ]
         }

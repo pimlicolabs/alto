@@ -51,11 +51,10 @@ We need to override the EntryPoint's code when calling filterOps for these reaso
 - `senderManager` (immutable variables are part of the runtime code and set in constructor, a plain code override won't work as it uses default values)
 - For 0.7, 0.8, 0.9 build the domainSeparator because this is a immutable variable set by the EntryPoint in constructor
 - `block.timestamp`, (eth_call timestamp may differ from real timestamp, rare but has been observed in prod)
-- `validUntil` is checked against the expected inclusion time instead of `block.timestamp`, so userOps that would expire before the bundle lands are dropped
 - `block.basefee` (eth_call sets a baseFee of 0, we need a well defined baseFee for the AA21 check)
 - For 0.9 we remove the ReEntrancyGuard because the msg.sender is PimlicoSimulations and would fail the `tx.origin == msg.sender` check otherwise
 
-> All overrides are made using the `SimulationOverrideHelper.sol` and `FilterOpsOverrideHelper.sol` helper contracts.
+> All overrides are made using the `SimulationOverrideHelper.sol` helper contract.
 
 ### EntryPointSimulations
 
