@@ -12,7 +12,7 @@
         "strictNullChecks": true,
         "resolveJsonModule": true,
         "noImplicitAny": false,
-        "skipLibCheck": true,
+        "skipLibCheck": true
         // "types": [
         //     "bun-types"
         // ]
@@ -20,6 +20,8 @@
     "noErrorTruncation": true,
     "exclude": [
         "node_modules",
+        // This test imports Alto source and uses tsconfig.unit.json.
+        "tests/estimateZeroCallData.test.ts"
     ],
     //"files": ["./hardhat.config.ts"],
     "ts-node": {

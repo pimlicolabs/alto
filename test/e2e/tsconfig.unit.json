@@ -1,0 +1,9 @@
+{
+    "extends": "../../src/tsconfig.json",
+    "compilerOptions": {
+        "allowImportingTsExtensions": true,
+        "noEmit": true
+    },
+    "include": ["tests/estimateZeroCallData.test.ts"],
+    "exclude": ["node_modules"]
+}

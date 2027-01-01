@@ -2,7 +2,28 @@ import { join } from "node:path"
 import { config } from "dotenv"
 import { defineConfig } from "vitest/config"
 
+// Alto's internal import aliases (see src/tsconfig.json), needed by tests that
+// import alto's modules directly.
+const altoSrc = join(__dirname, "../../src")
+const altoModules = [
+    "cli",
+    "executor",
+    "mempool",
+    "rpc",
+    "types",
+    "utils",
+    "handlers",
+    "store",
+    "receiptCache"
+]
+const altoAliases = Object.fromEntries(
+    altoModules.map((name) => [`@alto/${name}`, join(altoSrc, name)])
+)
+
 export default defineConfig({
+    resolve: {
+        alias: altoAliases
+    },
     test: {
         coverage: {
             provider: "v8",

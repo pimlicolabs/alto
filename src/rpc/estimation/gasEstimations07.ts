@@ -241,6 +241,36 @@ export class GasEstimator07 {
         }
     }
 
+    // Binary searches the callGasLimit of the target userOperation.
+    private binarySearchCallGas({
+        simulationParams,
+        userOp
+    }: {
+        simulationParams: SimulationParams
+        userOp: UserOperation07
+    }): Promise<SimulateBinarySearchResult> {
+        // EntryPoint skips the execution phase when callData is empty, the
+        // onchain binary search returns the same zero result without
+        // simulating anything so the call is skipped.
+        if (userOp.callData === "0x") {
+            const emptyCallResult: SimulateBinarySearchResult = {
+                result: "success",
+                data: {
+                    gasUsed: 0n,
+                    success: false,
+                    returnData: "0x"
+                }
+            }
+
+            return Promise.resolve(emptyCallResult)
+        }
+
+        return this.performBinarySearch({
+            simulationParams,
+            methodName: "binarySearchCallGas"
+        })
+    }
+
     private async simulateHandleOp(
         simulationParams: SimulationParams
     ): Promise<SimulateHandleOpResult> {
@@ -548,10 +578,7 @@ export class GasEstimator07 {
                     simulationParams,
                     methodName: "binarySearchPaymasterVerificationGas"
                 }),
-                this.performBinarySearch({
-                    simulationParams,
-                    methodName: "binarySearchCallGas"
-                })
+                this.binarySearchCallGas({ simulationParams, userOp })
             ])
             if (sho.result === "failed") {
                 return sho
@@ -582,10 +609,7 @@ export class GasEstimator07 {
 
         const [saegl, focgl] = await Promise.all([
             this.simulateAndEstimateGasLimits({ simulationParams }),
-            this.performBinarySearch({
-                simulationParams,
-                methodName: "binarySearchCallGas"
-            })
+            this.binarySearchCallGas({ simulationParams, userOp })
         ])
 
         if (saegl.result === "failed") {
