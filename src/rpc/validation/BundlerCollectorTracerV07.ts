@@ -109,6 +109,7 @@ interface BundlerCollectorTracer extends LogTracer, BundlerTracerResult {
     lastThreeOpcodes: RelevantStepData[]
     stopCollectingTopic: string
     stopCollecting: boolean
+    callDepth: number
     currentLevel: TopLevelCallInfo
     topLevelCallCounter: number
     // biome-ignore lint/suspicious/noExplicitAny: it's a generic type
@@ -140,6 +141,7 @@ export function bundlerCollectorTracer(): BundlerCollectorTracer {
         stopCollectingTopic:
             "bb47ee3e183a558b1a2ff0874b079f3fc5478b7454eacf2bfc5af2ff5878f972",
         stopCollecting: false,
+        callDepth: 0,
         topLevelCallCounter: 0,
 
         fault(log: LogStep, _db: LogDb): void {
@@ -168,6 +170,7 @@ export function bundlerCollectorTracer(): BundlerCollectorTracer {
             if (this.stopCollecting) {
                 return
             }
+            this.callDepth++
             this.calls.push({
                 type: frame.getType(),
                 from: toHex(frame.getFrom()),
@@ -181,10 +184,16 @@ export function bundlerCollectorTracer(): BundlerCollectorTracer {
             if (this.stopCollecting) {
                 return
             }
+            this.callDepth--
+            // Keep the entire outer DelegateAndRevert payload for ABI decoding.
+            const output = toHex(frame.getOutput())
             this.calls.push({
                 type: frame.getError() === null ? "RETURN" : "REVERT",
                 gasUsed: frame.getGasUsed(),
-                data: toHex(frame.getOutput()).slice(0, 4000) as Hex
+                data:
+                    this.callDepth === 0
+                        ? output
+                        : (output.slice(0, 4000) as Hex)
             })
         },
 
@@ -304,18 +313,6 @@ export function bundlerCollectorTracer(): BundlerCollectorTracer {
                 }
             }
 
-            // not using 'isPrecompiled' to only allow the ones defined by the ERC-4337 as stateless precompiles
-            // [OP-062]
-            // biome-ignore lint/suspicious/noExplicitAny: it's a generic type
-            const isAllowedPrecompiled: (address: any) => boolean = (
-                address
-            ) => {
-                const addrHex = toHex(address)
-                const addressInt = Number.parseInt(addrHex)
-                // this.debug.push(`isPrecompiled address=${addrHex} addressInt=${addressInt}`)
-                return addressInt > 0 && addressInt < 10
-            }
-
             // [OP-041]
             if (
                 opcode.match(
@@ -325,10 +322,13 @@ export function bundlerCollectorTracer(): BundlerCollectorTracer {
                 const idx = opcode.startsWith("EXT") ? 0 : 1
                 const addr = toAddress(log.stack.peek(idx).toString(16))
                 const addrHex = toHex(addr)
-                // this.debug.push('op=' + opcode + ' last=' + this.lastOp + ' stacksize=' + log.stack.length() + ' addr=' + addrHex)
+                // [OP-062] Core precompiles (0x01-0x11) and P256VERIFY (0x100).
+                const isAllowedPrecompiled = /^0x0*([1-9a-f]|1[01]|100)$/i.test(
+                    addrHex
+                )
                 if (
                     this.currentLevel.contractSize[addrHex] == null &&
-                    !isAllowedPrecompiled(addr)
+                    !isAllowedPrecompiled
                 ) {
                     this.currentLevel.contractSize[addrHex] = {
                         contractSize: db.getCode(addr).length,

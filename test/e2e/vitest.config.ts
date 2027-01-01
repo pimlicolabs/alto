@@ -3,6 +3,16 @@ import { config } from "dotenv"
 import { defineConfig } from "vitest/config"
 
 export default defineConfig({
+    resolve: {
+        alias: [
+            {
+                // Alto's sources import each other through the "@alto/*"
+                // paths of src/tsconfig.json, needed by tests importing them
+                find: /^@alto\/(.*)$/,
+                replacement: join(__dirname, "../../src/$1")
+            }
+        ]
+    },
     test: {
         coverage: {
             provider: "v8",

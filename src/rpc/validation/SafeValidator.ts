@@ -6,6 +6,7 @@ import {
     CodeHashGetterBytecode,
     ERC7769Errors,
     EntryPointV06Abi,
+    EntryPointV07Abi,
     type InterfaceValidator,
     type ReferencedCodeHashes,
     RpcError,
@@ -32,11 +33,14 @@ import {
     type ExecutionRevertedError,
     type Hex,
     decodeErrorResult,
+    decodeFunctionResult,
     encodeDeployData,
     encodeFunctionData,
+    encodeFunctionResult,
     zeroAddress
 } from "viem"
 import type { AltoConfig } from "../../createConfig"
+import { parseFailedOpWithRevert, toErc7769Code } from "../estimation/utils"
 import {
     type BundlerTracerResult,
     type ExitInfo,
@@ -46,6 +50,104 @@ import { tracerResultParserV06 } from "./TracerResultParserV06"
 import { tracerResultParserV07 } from "./TracerResultParserV07"
 import { UnsafeValidator } from "./UnsafeValidator"
 import { debug_traceCall } from "./tracer"
+
+// EntryPoint errors, plus the plain require strings (e.g. "AA93 invalid
+// paymasterAndData") that the EntryPoint doesn't wrap in a FailedOp.
+const validationRevertAbi = [
+    ...EntryPointV07Abi,
+    {
+        inputs: [{ name: "message", type: "string" }],
+        name: "Error",
+        type: "error"
+    }
+] as const
+
+// Maps the revert data of a failed simulateValidation to an RpcError, keeping
+// the same revert details that the unsafe validator reports.
+function toValidationErrorV07(data: Hex): RpcError {
+    if (data === "0x") {
+        return new RpcError(
+            "simulateValidation reverted without revert data",
+            ERC7769Errors.SimulateValidation
+        )
+    }
+
+    try {
+        const inner = decodeErrorResult({ abi: validationRevertAbi, data })
+
+        if (inner.errorName === "FailedOp") {
+            const reason = inner.args[1]
+            return new RpcError(reason, toErc7769Code(reason))
+        }
+
+        if (inner.errorName === "FailedOpWithRevert") {
+            const reason = inner.args[1]
+            // The error code only depends on the EntryPoint's reason, the
+            // inner revert data is controlled by the account or paymaster.
+            return new RpcError(
+                `${reason} ${parseFailedOpWithRevert(inner.args[2])}`,
+                toErc7769Code(reason)
+            )
+        }
+
+        if (inner.errorName === "Error") {
+            const reason = inner.args[0]
+            return new RpcError(reason, toErc7769Code(reason))
+        }
+
+        return new RpcError(inner.errorName, ERC7769Errors.SimulateValidation)
+    } catch {
+        return new RpcError(
+            `simulateValidation reverted with unknown error: ${data}`,
+            ERC7769Errors.SimulateValidation
+        )
+    }
+}
+
+function decodeValidationResultV07(data: Hex) {
+    try {
+        const outer = decodeErrorResult({ abi: EntryPointV07Abi, data })
+        if (outer.errorName !== "DelegateAndRevert") {
+            throw new RpcError(
+                "Expected DelegateAndRevert from EntryPoint",
+                ERC7769Errors.SimulateValidation
+            )
+        }
+
+        const [success, result] = outer.args
+        if (success) {
+            const simulation = {
+                abi: pimlicoSimulationsAbi,
+                functionName: "simulateValidation"
+            } as const
+            const decoded = decodeFunctionResult({
+                ...simulation,
+                data: result
+            })
+            // Overlapping tuple offsets can decode as an all-zero success.
+            if (
+                encodeFunctionResult({ ...simulation, result: decoded }) !==
+                result.toLowerCase()
+            ) {
+                throw new RpcError(
+                    "Invalid simulateValidation return data",
+                    ERC7769Errors.SimulateValidation
+                )
+            }
+            return decoded
+        }
+
+        throw toValidationErrorV07(result)
+    } catch (error) {
+        if (error instanceof RpcError) {
+            throw error
+        }
+        throw new RpcError(
+            "Could not decode simulateValidation result",
+            ERC7769Errors.SimulateValidation
+        )
+    }
+}
 
 export class SafeValidator
     extends UnsafeValidator
@@ -168,27 +270,6 @@ export class SafeValidator
 
         const referencedContracts: ReferencedCodeHashes =
             codeHashes || (await this.getCodeHashes(contractAddresses))
-
-        // biome-ignore lint/suspicious/noExplicitAny: it's a generic type
-        if ((res as any) === "0x") {
-            throw new Error(
-                "simulateValidation reverted with no revert string!"
-            )
-        }
-
-        if (res.returnInfo.accountSigFailed) {
-            throw new RpcError(
-                "Invalid UserOp signature",
-                ERC7769Errors.InvalidSignature
-            )
-        }
-
-        if (res.returnInfo.paymasterSigFailed) {
-            throw new RpcError(
-                "Invalid UserOp paymasterData",
-                ERC7769Errors.InvalidSignature
-            )
-        }
 
         return {
             ...res,
@@ -458,7 +539,7 @@ export class SafeValidator
             userOps: [userOp]
         })
 
-        const tracerResult = await debug_traceCall(
+        const tracerResult: BundlerTracerResult = await debug_traceCall(
             this.config.publicClient,
             {
                 from: zeroAddress,
@@ -476,34 +557,15 @@ export class SafeValidator
             `tracerResult: ${jsonStringifyWithBigint(tracerResult)}`
         )
 
-        const lastResult = tracerResult.calls.slice(-1)[0]
-        if (lastResult.type !== "REVERT") {
-            throw new Error("Invalid response. simulateCall must revert")
-        }
-        const resultData = lastResult.data as Hex
-
-        // Decode the validation result from the revert data
-        const { errorName, args } = decodeErrorResult({
-            abi: pimlicoSimulationsAbi,
-            data: resultData
-        })
-
-        if (errorName !== "ValidationResult") {
-            let errorCode = ERC7769Errors.SimulateValidation
-            const errorMessage = errorName || "Unknown validation error"
-
-            if (errorMessage.includes("AA24")) {
-                errorCode = ERC7769Errors.InvalidSignature
-            }
-
-            if (errorMessage.includes("AA31")) {
-                errorCode = ERC7769Errors.PaymasterDepositTooLow
-            }
-
-            throw new RpcError(errorMessage, errorCode)
+        const lastResult = tracerResult?.calls?.at(-1)
+        if (lastResult?.type !== "REVERT" || !("data" in lastResult)) {
+            throw new RpcError(
+                "Expected simulateValidation trace to end in a revert",
+                ERC7769Errors.SimulateValidation
+            )
         }
 
-        const validationResult = args[0] as ValidationResult07
+        const validationResult = decodeValidationResultV07(lastResult.data)
 
         const mergedValidation = this.mergeValidationDataValues(
             validationResult.returnInfo.accountValidationData,
