@@ -36,25 +36,40 @@ JSON.stringify = (
     ((this: any, key: string, value: any) => any) | (string | number)[] | null,
     space?: string | number
 ): string => {
-    // biome-ignore lint/suspicious/noExplicitAny: it's a generic type
-    const bigintReplacer = (_key: string, value: any): any => {
-        if (typeof value === "bigint") {
-            return toHex(value)
-        }
-        return value
-    }
+    // An array replacer is a property allowlist: it filters the keys of
+    // objects only, never the root value or array elements, and its numeric
+    // entries are compared as strings. Precomputed once as a string set so the
+    // wrapper below can honour those semantics instead of filtering every key.
+    const propertyAllowList = Array.isArray(replacer)
+        ? new Set(
+              replacer
+                  .filter((k) => typeof k === "string" || typeof k === "number")
+                  .map(String)
+          )
+        : undefined
 
-    // biome-ignore lint/suspicious/noExplicitAny: it's a generic type
-    const wrapperReplacer = (key: string, value: any): any => {
-        if (typeof replacer === "function") {
-            // biome-ignore lint: no other way to do this
-            value = replacer(key, value)
-        } else if (Array.isArray(replacer)) {
-            if (!replacer.includes(key)) {
-                return
-            }
+    function wrapperReplacer(
+        // biome-ignore lint/suspicious/noExplicitAny: `this` is the holder of `key`
+        this: any,
+        key: string,
+        // biome-ignore lint/suspicious/noExplicitAny: it's a generic type
+        value: any
+        // biome-ignore lint/suspicious/noExplicitAny: it's a generic type
+    ): any {
+        // Drop properties outside the allowlist, but keep the root (`key === ""`)
+        // and every element of an array holder, matching `JSON.stringify`.
+        if (
+            propertyAllowList &&
+            !Array.isArray(this) &&
+            key !== "" &&
+            !propertyAllowList.has(key)
+        ) {
+            return undefined
         }
-        return bigintReplacer(key, value)
+        if (typeof replacer === "function") {
+            value = replacer.call(this, key, value)
+        }
+        return typeof value === "bigint" ? toHex(value) : value
     }
 
     return originalJsonStringify(value, wrapperReplacer, space)
