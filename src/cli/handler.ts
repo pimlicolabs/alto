@@ -1,6 +1,7 @@
 import { GasPriceManager } from "@alto/handlers"
 import {
     createMetrics,
+    detectEntryPointVersions,
     formatNativeBalance,
     initDebugLogger,
     initProductionLogger
@@ -41,15 +42,6 @@ const preFlightChecks = async (config: AltoConfig): Promise<void> => {
         throw new Error(
             "Redis receipt cache is enabled but redis-endpoint is not configured."
         )
-    }
-
-    for (const entrypoint of config.entrypoints) {
-        const entryPointCode = await config.publicClient.getCode({
-            address: entrypoint
-        })
-        if (entryPointCode === undefined || entryPointCode === "0x") {
-            throw new Error(`entry point ${entrypoint} does not exist`)
-        }
     }
 
     if (config.pimlicoSimulationContract) {
@@ -280,12 +272,28 @@ export async function bundlerHandler(args_: IOptionsInput): Promise<void> {
         )
     }
 
+    for (const entrypoint of args.entrypoints) {
+        const entryPointCode = await publicClient.getCode({
+            address: entrypoint
+        })
+        if (entryPointCode === undefined || entryPointCode === "0x") {
+            throw new Error(`entry point ${entrypoint} does not exist`)
+        }
+    }
+
+    const entrypointVersions = await detectEntryPointVersions({
+        publicClient,
+        entrypoints: args.entrypoints,
+        logger
+    })
+
     const config = createConfig({
         ...args,
         logger,
         publicClient,
         walletClients,
-        enableCors
+        enableCors,
+        entrypointVersions
     })
 
     const gasPriceManager = new GasPriceManager(config)

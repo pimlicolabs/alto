@@ -8,6 +8,7 @@ import type {
     WalletClient
 } from "viem"
 import type { CamelCasedProperties } from "./cli/parseArgs"
+import type { EntryPointVersionMap } from "./utils/entryPointVersion"
 
 export type AltoConfig = Readonly<CamelCasedProperties<IOptions>> & {
     getLogger: <ChildCustomLevels extends string = never>(
@@ -23,6 +24,7 @@ export type AltoConfig = Readonly<CamelCasedProperties<IOptions>> & {
     }
     readonly chainId: number
     readonly utilityWalletAddress: Address
+    readonly entrypointVersions?: EntryPointVersionMap
 }
 
 export function createConfig(
@@ -35,6 +37,7 @@ export function createConfig(
             sync?: WalletClient<Transport, Chain>
         }
         enableCors: boolean
+        entrypointVersions?: EntryPointVersionMap
     }
 ): AltoConfig {
     const { logger, ...rest } = config

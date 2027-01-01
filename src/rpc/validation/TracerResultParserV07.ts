@@ -9,7 +9,12 @@ import {
     type UserOperation07,
     type ValidationResult07
 } from "@alto/types"
-import { areAddressesEqual, isVersion08 } from "@alto/utils"
+import {
+    type EntryPointVersionMap,
+    areAddressesEqual,
+    isVersion08,
+    isVersion09
+} from "@alto/utils"
 import type { Abi, AbiFunction } from "abitype"
 // This file contains references to validation rules, in the format [xxx-###]
 // where xxx is OP/STO/COD/EP/SREP/EREP/UREP/ALT, and ### is a number
@@ -425,47 +430,50 @@ export function tracerResultParserV07(
     userOp: UserOperation07,
     tracerResults: BundlerTracerResult,
     validationResult: ValidationResult07,
-    entryPointAddress: Address
+    entryPointAddress: Address,
+    entrypointVersions?: EntryPointVersionMap
 ): [string[], StorageMap] {
     // todo: block access to no-code addresses (might need update to tracer)
 
     // opcodes from [OP-011]
-    const bannedOpCodes = isVersion08(userOp, entryPointAddress)
-        ? new Set([
-              "GAS",
-              "NUMBER",
-              "TIMESTAMP",
-              "COINBASE",
-              "DIFFICULTY",
-              "BASEFEE",
-              "GASLIMIT",
-              "GASPRICE",
-              "SELFBALANCE",
-              "BALANCE",
-              "ORIGIN",
-              "BLOCKHASH",
-              "SELFDESTRUCT",
-              "BLOBHASH",
-              "BLOBBASEFEE"
-          ])
-        : new Set([
-              "GASPRICE",
-              "GASLIMIT",
-              "DIFFICULTY",
-              "TIMESTAMP",
-              "BASEFEE",
-              "BLOCKHASH",
-              "NUMBER",
-              "ORIGIN",
-              "GAS",
-              "COINBASE",
-              "SELFDESTRUCT",
-              "RANDOM",
-              "PREVRANDAO",
-              "INVALID",
-              "SELFBALANCE",
-              "BALANCE"
-          ])
+    const bannedOpCodes =
+        isVersion08(userOp, entryPointAddress, entrypointVersions) ||
+        isVersion09(userOp, entryPointAddress, entrypointVersions)
+            ? new Set([
+                  "GAS",
+                  "NUMBER",
+                  "TIMESTAMP",
+                  "COINBASE",
+                  "DIFFICULTY",
+                  "BASEFEE",
+                  "GASLIMIT",
+                  "GASPRICE",
+                  "SELFBALANCE",
+                  "BALANCE",
+                  "ORIGIN",
+                  "BLOCKHASH",
+                  "SELFDESTRUCT",
+                  "BLOBHASH",
+                  "BLOBBASEFEE"
+              ])
+            : new Set([
+                  "GASPRICE",
+                  "GASLIMIT",
+                  "DIFFICULTY",
+                  "TIMESTAMP",
+                  "BASEFEE",
+                  "BLOCKHASH",
+                  "NUMBER",
+                  "ORIGIN",
+                  "GAS",
+                  "COINBASE",
+                  "SELFDESTRUCT",
+                  "RANDOM",
+                  "PREVRANDAO",
+                  "INVALID",
+                  "SELFBALANCE",
+                  "BALANCE"
+              ])
 
     // eslint-disable-next-line @typescript-eslint/no-base-to-string
     if (Object.values(tracerResults.callsFromEntryPoint).length < 1) {

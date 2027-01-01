@@ -42,7 +42,11 @@ export async function getFullGasLimitPvg({
         executorAddress:
             getEthCallSender({
                 config,
-                version: getViemEntryPointVersion(userOp, entryPoint)
+                version: getViemEntryPointVersion(
+                    userOp,
+                    entryPoint,
+                    config.entrypointVersions
+                )
             }) ?? utilityWalletAddress
     })
 

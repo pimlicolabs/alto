@@ -59,7 +59,8 @@ export const validateChainRules = async ({
                     userOpHash: getUserOpHash({
                         userOp,
                         entryPointAddress: entryPoint,
-                        chainId: rpcHandler.config.chainId
+                        chainId: rpcHandler.config.chainId,
+                        entrypointVersions: rpcHandler.config.entrypointVersions
                     }),
                     receivedAt: Date.now(),
                     submissionAttempts: 0
@@ -67,7 +68,11 @@ export const validateChainRules = async ({
 
                 const userOpBundle = {
                     entryPoint,
-                    version: getViemEntryPointVersion(userOp, entryPoint),
+                    version: getViemEntryPointVersion(
+                        userOp,
+                        entryPoint,
+                        rpcHandler.config.entrypointVersions
+                    ),
                     userOps: [userOpInfo],
                     submissionAttempts: 0
                 }
@@ -304,7 +309,8 @@ const getUserOpValidationResult = async ({
             getUserOpHash({
                 userOp,
                 entryPointAddress: entryPoint,
-                chainId: rpcHandler.config.chainId
+                chainId: rpcHandler.config.chainId,
+                entrypointVersions: rpcHandler.config.entrypointVersions
             })
         )
 
@@ -375,7 +381,8 @@ export async function addToMempoolIfValid({
     const userOpHash = getUserOpHash({
         userOp,
         entryPointAddress: entryPoint,
-        chainId: rpcHandler.config.chainId
+        chainId: rpcHandler.config.chainId,
+        entrypointVersions: rpcHandler.config.entrypointVersions
     })
 
     const receivedAt = Date.now()

@@ -857,7 +857,8 @@ export class Mempool {
             // Derive version.
             const version = getViemEntryPointVersion(
                 nextUserOp.userOp,
-                entryPoint
+                entryPoint,
+                this.config.entrypointVersions
             )
 
             // Setup next bundle.
